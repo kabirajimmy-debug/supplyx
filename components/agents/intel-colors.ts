@@ -1,0 +1,1 @@
+export const INTEL_COLORS = { VERIFIED: "#1E8E5A", UNVERIFIED: "#D97706", REJECTED: "#94A0AF", OWN: "#6B4FA8" } as const

@@ -2,8 +2,6 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
-
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: var(--font-sans);
@@ -45,75 +43,195 @@
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
+
+    /* Global Supply Chain Cloud brand + status tokens (design-style-guide.md) */
+    --color-brand: var(--brand);
+    --color-brand-dark: var(--brand-dark);
+    --color-brand-tint: var(--brand-tint);
+    --color-brand-navy: var(--brand-navy);
+    --color-secondary-blue: var(--secondary-blue);
+    --color-secondary-blue-tint: var(--secondary-blue-tint);
+    --color-bright-blue: var(--bright-blue);
+    --color-bright-blue-tint: var(--bright-blue-tint);
+    --color-accent-teal: var(--accent-teal);
+    --color-accent-teal-tint: var(--accent-teal-tint);
+    --color-highlight: var(--highlight);
+    --color-highlight-dark: var(--highlight-dark);
+    --color-highlight-tint: var(--highlight-tint);
+    --color-ink: var(--ink);
+    --color-ink-muted: var(--ink-muted);
+    --color-ink-faint: var(--ink-faint);
+    --color-success: var(--success);
+    --color-success-tint: var(--success-tint);
+    --color-warning: var(--warning);
+    --color-warning-tint: var(--warning-tint);
+    --color-danger: var(--danger);
+    --color-danger-tint: var(--danger-tint);
+    --color-info: var(--info);
+    --color-info-tint: var(--info-tint);
+    --color-special: var(--special);
+    --color-special-tint: var(--special-tint);
+
+    /* Named enterprise accent set (section 1/11 of the color-system brief) —
+       every module/KPI/chart accent below resolves to one of these, never a
+       one-off hex picked ad hoc in a component file. */
+    --color-emerald: var(--emerald);
+    --color-emerald-tint: var(--emerald-tint);
+    --color-green: var(--green);
+    --color-green-tint: var(--green-tint);
+    --color-amber: var(--amber);
+    --color-amber-tint: var(--amber-tint);
+    --color-orange: var(--orange);
+    --color-orange-tint: var(--orange-tint);
+    --color-crimson: var(--crimson);
+    --color-crimson-tint: var(--crimson-tint);
+    --color-maroon: var(--maroon);
+    --color-maroon-tint: var(--maroon-tint);
+    --color-purple: var(--purple);
+    --color-purple-tint: var(--purple-tint);
+    --color-violet: var(--violet);
+    --color-violet-tint: var(--violet-tint);
+    --color-indigo: var(--indigo);
+    --color-indigo-tint: var(--indigo-tint);
+    --color-royal-blue: var(--secondary-blue);
+    --color-royal-blue-tint: var(--secondary-blue-tint);
+    --color-teal: var(--accent-teal);
+    --color-teal-tint: var(--accent-teal-tint);
+
+    --shadow-color: var(--shadow-color);
 }
 
 :root {
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
-}
+    /* ============================================================
+       Enterprise color system — the single source of truth. Every
+       component reaches colors through these tokens (via the Tailwind
+       utilities generated above, e.g. bg-purple-tint text-purple), never
+       a hardcoded hex. Change the look of the whole app from here.
+       ============================================================ */
 
-.dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    /* Primary brand — dark enterprise navy identity, two depths for layered surfaces */
+    --brand: #111B3A;          /* Deep Navy — sidebar, header identity, darkest surface */
+    --brand-dark: #0A0F24;     /* darker still — pressed/hover states on navy surfaces */
+    --brand-navy: #172554;     /* Navy — secondary dark surface (selected sidebar row) */
+    --brand-tint: #E7E9F1;
+
+    /* Royal Blue — primary actions, the app's main interactive color */
+    --secondary-blue: #2563EB;
+    --secondary-blue-tint: #DEE9FD;
+
+    /* Bright Blue — lighter blue accent, active/in-transit states */
+    --bright-blue: #3B82F6;
+    --bright-blue-tint: #E3EEFE;
+
+    /* Teal — digital supply-chain intelligence (logistics, ports, live states) */
+    --accent-teal: #0891B2;
+    --accent-teal-tint: #DFF3F7;
+
+    /* Orange — secondary emphasis color (manufacturing, logistics highlights) */
+    --highlight: #EA580C;
+    --highlight-dark: #C2470A;
+    --highlight-tint: #FDE6D8;
+    --orange: #EA580C;
+    --orange-tint: #FDE6D8;
+
+    /* Emerald — positive states, inventory */
+    --emerald: #059669;
+    --emerald-tint: #DCF5EA;
+
+    /* Green — finance-specific positive accent, distinct from emerald */
+    --green: #16A34A;
+    --green-tint: #E0F7E6;
+
+    /* Amber — warning states, customs */
+    --amber: #D97706;
+    --amber-tint: #FCEEDA;
+
+    /* Crimson — critical states */
+    --crimson: #DC2626;
+    --crimson-tint: #FCE1E0;
+
+    /* Maroon — a deliberately restrained secondary enterprise color: reserved
+       for maintenance, asset failures, high-risk suppliers, escalations.
+       Never used as a general "danger" color — that's crimson's job. */
+    --maroon: #9F1239;
+    --maroon-tint: #F5E1E7;
+
+    /* Purple / Violet — AI & automation's exclusive visual identity */
+    --purple: #7C3AED;
+    --purple-tint: #EFE6FC;
+    --violet: #9333EA;
+    --violet-tint: #F4E7FC;
+
+    /* Indigo — quality module */
+    --indigo: #4F46E5;
+    --indigo-tint: #E7E6FC;
+
+    /* Neutrals — cool slate, not warm gray */
+    --ink: #111827;
+    --ink-muted: #5B6472;
+    --ink-faint: #94A0AF;
+
+    /* Universal status system (section 5 of the brief) — every status badge,
+       table row indicator and alert in the app maps to one of these five. */
+    --success: var(--emerald);
+    --success-tint: var(--emerald-tint);
+    --warning: var(--amber);
+    --warning-tint: var(--amber-tint);
+    --danger: var(--crimson);
+    --danger-tint: var(--crimson-tint);
+    --info: var(--secondary-blue);
+    --info-tint: var(--secondary-blue-tint);
+    --special: var(--purple);
+    --special-tint: var(--purple-tint);
+
+    /* shadcn token mapping onto the design system */
+    --background: #F5F7FB;
+    --foreground: var(--ink);
+    --card: #FFFFFF;
+    --card-foreground: var(--ink);
+    --popover: #FFFFFF;
+    --popover-foreground: var(--ink);
+    --primary: var(--secondary-blue); /* Royal Blue — primary buttons/actions app-wide */
+    --primary-foreground: #FFFFFF;
+    --secondary: #FFFFFF;
+    --secondary-foreground: var(--ink);
+    --muted: #EEF1F5;
+    --muted-foreground: var(--ink-muted);
+    --accent: var(--brand-tint);
+    --accent-foreground: var(--brand);
+    --destructive: var(--danger);
+    --border: #DDE3EA;
+    --input: #DDE3EA;
+    --ring: var(--secondary-blue);
+
+    /* Categorical chart palette — the exact enterprise set from the color
+       brief (section 11), sourced canonically from lib/chart-colors.ts for
+       any chart that needs literal hex values (recharts fills, gradients).
+       These CSS vars exist so non-chart UI can reference the same hues. */
+    --chart-1: var(--secondary-blue); /* Royal Blue */
+    --chart-2: var(--accent-teal);    /* Teal */
+    --chart-3: var(--emerald);        /* Emerald */
+    --chart-4: var(--purple);         /* Purple */
+    --chart-5: var(--orange);         /* Orange */
+
+    --radius: 1rem;
+
+    /* Navigation — Deep Navy primary surface, Navy secondary surface for the
+       selected row, Royal Blue accent line for the active indicator. */
+    --sidebar: var(--brand);
+    --sidebar-foreground: #FFFFFF;
+    --sidebar-primary: var(--secondary-blue);
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: var(--brand-navy);
+    --sidebar-accent-foreground: #FFFFFF;
+    --sidebar-border: #1B2850;
+    --sidebar-ring: var(--secondary-blue);
+
+    /* Elevation — subtle, not heavy; shadow-color is a dark-navy tint rather than pure black so shadows read as "premium," not muddy */
+    --shadow-color: 17 27 58;
+    --shadow-sm: 0 1px 2px 0 rgb(var(--shadow-color) / 0.06), 0 1px 1px 0 rgb(var(--shadow-color) / 0.04);
+    --shadow-md: 0 4px 10px -2px rgb(var(--shadow-color) / 0.08), 0 2px 6px -2px rgb(var(--shadow-color) / 0.05);
+    --shadow-lg: 0 12px 24px -6px rgb(var(--shadow-color) / 0.12), 0 4px 10px -4px rgb(var(--shadow-color) / 0.06);
 }
 
 @layer base {
@@ -126,4 +244,23 @@
   html {
     @apply font-sans;
     }
+}
+
+/* Subtle animated dash flow for the Supply Chain Network connector lines. */
+@keyframes dash-flow {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 10px 0;
+  }
+}
+
+/* Premium gradients — used sparingly, per the brief: hero sections, AI
+   features, and a few CTAs/selected-states only, never on every card. */
+@theme inline {
+  --gradient-navy-blue: linear-gradient(135deg, var(--brand) 0%, var(--secondary-blue) 100%);
+  --gradient-blue-cyan: linear-gradient(135deg, var(--secondary-blue) 0%, var(--bright-blue) 100%);
+  --gradient-purple-violet: linear-gradient(135deg, var(--purple) 0%, var(--violet) 100%);
+  --gradient-teal-emerald: linear-gradient(135deg, var(--accent-teal) 0%, var(--emerald) 100%);
 }

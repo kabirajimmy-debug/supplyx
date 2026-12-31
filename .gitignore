@@ -30,7 +30,17 @@ pnpm-debug.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# prisma generated client (regenerated via `pnpm db:generate`)
+/generated/
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# decrypted database backups and organization exports (pnpm backup download / export-org)
+/backups-local/
+
+# local logs
+*.log

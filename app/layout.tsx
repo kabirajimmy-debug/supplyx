@@ -1,15 +1,23 @@
-import { Geist, Geist_Mono, Inter } from "next/font/google"
+import type { Metadata } from "next"
+import { Inter_Tight, Geist_Mono } from "next/font/google"
 
 import "./globals.css"
-import { ThemeProvider } from "@/components/theme-provider"
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/utils"
+import { QueryProvider } from "@/components/providers/query-provider"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import { Toaster } from "sonner"
 
-const inter = Inter({subsets:['latin'],variable:'--font-sans'})
+const interTight = Inter_Tight({ subsets: ["latin"], variable: "--font-sans" })
 
 const fontMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
 })
+
+export const metadata: Metadata = {
+  title: "Global Supply Chain Cloud",
+  description: "Real-time visibility across procurement, logistics, manufacturing, and maintenance.",
+}
 
 export default function RootLayout({
   children,
@@ -17,13 +25,14 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html
-      lang="en"
-      suppressHydrationWarning
-      className={cn("antialiased", fontMono.variable, "font-sans", inter.variable)}
-    >
+    <html lang="en" className={cn("antialiased", fontMono.variable, "font-sans", interTight.variable)}>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <QueryProvider>
+          <TooltipProvider>
+            {children}
+            <Toaster position="top-right" richColors />
+          </TooltipProvider>
+        </QueryProvider>
       </body>
     </html>
   )

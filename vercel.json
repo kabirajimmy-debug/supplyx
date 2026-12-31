@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/generate-pm-work-orders",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/ai-proactive-alerts",
+      "schedule": "0 */4 * * *"
+    },
+    {
+      "path": "/api/cron/backup",
+      "schedule": "0 1 * * *"
+    }
+  ]
+}

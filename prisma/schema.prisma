@@ -1,0 +1,3890 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector]
+}
+
+// ---------------------------------------------------------------------------
+// Tenancy
+// ---------------------------------------------------------------------------
+
+// Access-lifecycle status, distinct from the legacy `plan`/`billingStatus`
+// strings below (those describe billing; this describes whether the org can
+// currently sign in and use the app at all — see lib/entitlements.ts).
+// PENDING = registered but not yet approved by a Super Admin (new self-serve
+// signups land here); data is never deleted on SUSPENDED/CANCELLED/EXPIRED,
+// only access is gated (lib/session.ts's requireOrgSession()).
+enum OrganizationStatus {
+  PENDING
+  ACTIVE
+  TRIAL
+  SUSPENDED
+  CANCELLED
+  EXPIRED
+}
+
+model Organization {
+  id               String   @id @default(cuid())
+  name             String
+  slug             String   @unique
+  country          String?
+  address          String? // legal/registered address — used as the consignee/importer block on generated trade documents
+  phone            String?
+  email            String?
+  taxId            String? // VAT/tax registration or company registration number
+  currency         String   @default("USD")
+  fiscalYearStart  Int      @default(1) // 1-12, month the fiscal year starts
+  plan             String   @default("trial") // trial | active | past_due | canceled — legacy billing-display string, kept as-is
+  billingStatus    String   @default("trial")
+  stripeCustomerId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // --- SaaS platform fields (Super Admin governance layer) ---
+  status OrganizationStatus @default(ACTIVE) // existing rows default ACTIVE — no access regression from this migration
+
+  // Sequential, human-readable tenant identifier — GSC-TNT-000001 etc. Never
+  // reset/reused; computed for display via lib/organizations.ts's tenantCode().
+  tenantSeq Int @unique @default(autoincrement())
+
+  subscriptionPlanId String?
+  subscriptionPlan   SubscriptionPlan? @relation(fields: [subscriptionPlanId], references: [id])
+
+  // Per-org entitlement overrides layered on top of subscriptionPlan.modules
+  // (override wins when a key is present) — see lib/entitlements.ts. Shape:
+  // { [moduleKeyOrFeatureFlag: string]: boolean }.
+  moduleOverrides Json?
+
+  users                 User[]
+  roles                 Role[]
+  auditLogs             AuditLog[]
+  notifications         Notification[]
+  documents             Document[]
+  suppliers             Supplier[]
+  products              Product[]
+  productCategories     ProductCategory[]
+  approvalWorkflows     ApprovalWorkflow[]
+  approvalRequests      ApprovalRequest[]
+  requisitions          Requisition[]
+  rfqs                  RFQ[]
+  quotations            Quotation[]
+  purchaseOrders        PurchaseOrder[]
+  goodsReceipts         GoodsReceipt[]
+  supplierInvoices      SupplierInvoice[]
+  contracts             Contract[]
+  shipments             Shipment[]
+  warehouses            Warehouse[]
+  inventoryTransactions InventoryTransaction[]
+  stockCounts           StockCount[]
+  boms                  BOM[]
+  workCenters           WorkCenter[]
+  routings              Routing[]
+  productionOrders      ProductionOrder[]
+  inspectionPlans       InspectionPlan[]
+  inspections           Inspection[]
+  nonConformances       NonConformance[]
+  equipment             Equipment[]
+  maintenanceWorkOrders MaintenanceWorkOrder[]
+  downtimeLogs          DowntimeLog[]
+  budgets               Budget[]
+  usageEvents           UsageEvent[]
+  aiSuggestionLogs      AiSuggestionLog[]
+  carriers              Carrier[]
+  technicianProfiles    TechnicianProfile[]
+  maintenanceTeams      MaintenanceTeam[]
+  maintenancePlans      MaintenancePlan[]
+  maintenanceRequests   MaintenanceRequest[]
+  equipmentInspections  EquipmentInspection[]
+  maintenanceVendors    MaintenanceVendor[]
+  transportJobs         TransportJob[]
+  proofsOfDelivery      ProofOfDelivery[]
+  integrationSettings   IntegrationSettings[]
+  hsCodes               HsCode[]
+  tradePermits          TradePermit[]
+  stockReservations     StockReservation[]
+  customsDeclarations   CustomsDeclaration[]
+
+  // --- Trading Community (cross-tenant) ---
+  tradingProfile      TradingProfile?
+  marketplaceListings MarketplaceListing[]
+  linkedAsSupplierBy  Supplier[]           @relation("SupplierLinkedOrg")
+  respondedQuotations Quotation[]          @relation("QuotationRespondingOrg")
+  tradesAsBuyer       Trade[]              @relation("TradeBuyer")
+  tradesAsSeller      Trade[]              @relation("TradeSeller")
+  tradeMessagesSent   TradeMessage[]
+  tradeEvents         TradeEvent[]
+
+  // --- SupplyX AI ---
+  aiConversations AIConversation[]
+  documentChunks  DocumentChunk[]
+
+  // --- SupplyX AI Agent Workforce ---
+  agentSettings        AgentSetting[]
+  agentAssignments     AgentAssignment[]
+  agentReports         AgentReport[]
+  agentActionRequests  AgentActionRequest[]
+  agentMemories        AgentMemory[]
+  supplierIntelligence SupplierIntelligenceRecord[]
+  apiKeys              ApiKey[]
+  sensorReadings       SensorReading[]
+
+  // --- Sustainable Supply Chain Data Capture ---
+  sustainabilityProfile      OrganizationSustainabilityProfile?
+  sustainabilityRequestsSent SupplierSustainabilityRequest[]
+
+  @@map("organizations")
+}
+
+// Super-Admin-managed subscription tiers. Not hard-coded Starter/Pro/Enterprise
+// in application code — Super Admin CRUDs these via /superadmin/plans, and
+// `modules` is the plan's default module-entitlement set (see lib/modules.ts's
+// MODULE_KEYS and lib/entitlements.ts). Feature flags (e.g. "feature:api_access")
+// live in this same string array rather than a separate table — a deliberate
+// scope simplification for the initial SaaS-foundation pass.
+model SubscriptionPlan {
+  id          String  @id @default(cuid())
+  key         String  @unique // stable slug, e.g. "starter" | "professional" | "enterprise"
+  name        String
+  description String?
+
+  monthlyPrice Decimal? @db.Decimal(10, 2)
+  annualPrice  Decimal? @db.Decimal(10, 2)
+
+  maxUsers                Int?
+  maxWarehouses           Int?
+  maxSuppliers            Int?
+  maxProducts             Int?
+  maxStorageGb            Int?
+  maxApiCallsPerMonth     Int?
+  maxTransactionsPerMonth Int?
+
+  supportLevel String? // e.g. "email" | "priority" | "dedicated"
+  modules      String[] // entitled module keys + feature flags for this plan
+
+  isActive  Boolean @default(true) // inactive plans stay assigned to existing orgs but can't be picked for new ones
+  isDefault Boolean @default(false) // the plan a brand-new self-serve org is assigned
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organizations Organization[]
+
+  @@map("subscription_plans")
+}
+
+// Better Auth core models (extended with tenant fields via additionalFields).
+// Field/model shape follows Better Auth's Prisma adapter conventions.
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Tenant fields
+  orgId  String?
+  org    Organization? @relation(fields: [orgId], references: [id])
+  roleId String?
+  role   Role?         @relation(fields: [roleId], references: [id])
+  status String        @default("active") // active | invited | suspended
+
+  // Platform operator flag — full cross-tenant access via /superadmin when true.
+  // Independent of orgId/roleId: a super admin can (and typically does) also
+  // belong to their own org normally. See lib/super-admin-auth.ts.
+  isSuperAdmin Boolean @default(false)
+
+  // Set only for a carrier-portal account: a User scoped to orgId (the
+  // client org they ship for) AND carrierId (which carrier they represent).
+  // Such a user is blocked from every regular /api/v1/* staff route — see
+  // lib/api-auth.ts's requireApiSession() — and can only reach
+  // /api/v1/carrier-portal/* routes, which additionally filter every query
+  // by carrierId so one carrier can never see another's shipments.
+  carrierId String?
+  carrier   Carrier? @relation(fields: [carrierId], references: [id])
+
+  sessions                     Session[]
+  accounts                     Account[]
+  auditLogs                    AuditLog[]
+  documentsUploaded            Document[]
+  notifications                Notification[]
+  requisitions                 Requisition[]
+  goodsReceipts                GoodsReceipt[]
+  inventoryTransactions        InventoryTransaction[]
+  inspections                  Inspection[]
+  assignedCorrectiveActions    CorrectiveAction[]
+  maintenanceWorkOrders        MaintenanceWorkOrder[]
+  technicianProfile            TechnicianProfile?
+  ledMaintenanceTeams          MaintenanceTeam[]
+  maintenancePlans             MaintenancePlan[]
+  maintenanceLaborEntries      LaborEntry[]
+  equipmentInspections         EquipmentInspection[]
+  maintenanceRequestsSubmitted MaintenanceRequest[]         @relation("MaintenanceRequestRequester")
+  maintenanceRequestsReviewed  MaintenanceRequest[]         @relation("MaintenanceRequestReviewer")
+  transportJobsCreated         TransportJob[]
+  proofsOfDelivery             ProofOfDelivery[]
+  shipmentCheckpoints          ShipmentCheckpoint[]
+  recordedMilestones           ShipmentMilestone[]
+  recordedPortEvents           PortOperationEvent[]
+  stockReservations            StockReservation[]
+  customsDeclarationsCreated   CustomsDeclaration[]         @relation("DeclarationCreatedBy")
+  customsDeclarationsSubmitted CustomsDeclaration[]         @relation("DeclarationSubmittedBy")
+  customsDeclarationsValidated CustomsDeclaration[]         @relation("DeclarationValidatedBy")
+  customsDeclarationsAssessed  CustomsDeclaration[]         @relation("DeclarationAssessedBy")
+  customsDeclarationsPaid      CustomsDeclaration[]         @relation("DeclarationPaidBy")
+  tradeMessages                TradeMessage[]
+  aiConversations              AIConversation[]
+  agentAssignmentsCreated      AgentAssignment[]            @relation("AgentAssignmentCreatedBy")
+  agentActionsDecided          AgentActionRequest[]         @relation("AgentActionDecidedBy")
+  supplierIntelVerified        SupplierIntelligenceRecord[] @relation("SupplierIntelVerifiedBy")
+  apiKeysCreated               ApiKey[]                     @relation("ApiKeyCreatedBy")
+
+  @@index([orgId])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Active org for this session (supports users belonging to multiple orgs)
+  activeOrgId String?
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  issuer                String    @db.VarChar(255)
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([issuer, accountId], name: "account_issuer_accountId_uidx")
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+// ---------------------------------------------------------------------------
+// RBAC
+// ---------------------------------------------------------------------------
+
+model Role {
+  id          String        @id @default(cuid())
+  // orgId is null for platform system roles shared across all orgs (seeded once);
+  // set for an org's own custom role.
+  orgId       String?
+  org         Organization? @relation(fields: [orgId], references: [id])
+  name        String
+  description String?
+  isSystem    Boolean       @default(false)
+  permissions String[] // e.g. "requisition:create", "po:approve"
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  users User[]
+
+  @@unique([orgId, name])
+  @@index([orgId])
+  @@map("roles")
+}
+
+// ---------------------------------------------------------------------------
+// Audit
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id])
+  userId     String?
+  user       User?        @relation(fields: [userId], references: [id])
+  action     String // e.g. "create", "update", "delete", "approve", "reject"
+  entityType String // e.g. "PurchaseOrder"
+  entityId   String
+  before     Json?
+  after      Json?
+  createdAt  DateTime     @default(now())
+
+  @@index([orgId, entityType, entityId])
+  @@index([orgId, createdAt])
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Shared cross-module tables scaffolded in Phase 1 so later phases can attach to them
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id        String       @id @default(cuid())
+  orgId     String
+  org       Organization @relation(fields: [orgId], references: [id])
+  userId    String
+  user      User         @relation(fields: [userId], references: [id])
+  type      String
+  message   String
+  read      Boolean      @default(false)
+  createdAt DateTime     @default(now())
+
+  @@index([orgId, userId, read])
+  @@map("notifications")
+}
+
+model Document {
+  id           String       @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id])
+  entityType   String
+  entityId     String
+  fileUrl      String
+  fileName     String
+  mimeType     String?
+  sizeBytes    Int?
+  uploadedById String
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime     @default(now())
+
+  // Populated best-effort by lib/ai/knowledge.ts after upload — a document
+  // with no chunks yet simply isn't searchable by SupplyX AI's knowledge
+  // tool, nothing else depends on this relation existing.
+  chunks DocumentChunk[]
+
+  @@index([orgId, entityType, entityId])
+  @@map("documents")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2 — Suppliers & Product Master
+// ---------------------------------------------------------------------------
+
+enum SupplierStatus {
+  APPLICATION
+  VERIFICATION
+  DOCUMENT_REVIEW
+  APPROVAL
+  ACTIVE
+  REJECTED
+  SUSPENDED
+}
+
+model Supplier {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name    String
+  country String
+  address String? // used as the exporter block on generated commercial invoices / customs declarations
+  taxId   String? // registration/tax ID — used as the exporter's tax ID on generated customs declarations
+  website String?
+  status  SupplierStatus @default(APPLICATION)
+
+  // Map position, geocoded from address + country and stored so maps don't
+  // depend on the geocoder or its cache on every load — see
+  // lib/supplier-location.ts. `locationPrecision` is "address" | "city" |
+  // "country"; `geocodedFor` is the address + country text the position was
+  // derived from, so an edited address is detected and re-geocoded.
+  latitude          Float?
+  longitude         Float?
+  locationPrecision String?
+  geocodedFor       String?
+  geocodedAt        DateTime?
+
+  // Commercial terms
+  moq          Int?
+  leadTimeDays Int?
+  incoterms    String?
+  currency     String?
+
+  // Bank details (payment)
+  bankName          String?
+  bankAccountName   String?
+  bankAccountNumber String?
+  bankSwiftCode     String?
+  bankCountry       String?
+
+  // Scores (0-100), maintained by later phases (quality inspections, on-time
+  // delivery tracking); start neutral until real transaction history exists.
+  riskScore     Int @default(50)
+  qualityScore  Int @default(50)
+  deliveryScore Int @default(50)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Trading Community bridge — set only when this private supplier record
+  // also happens to be a real Global Supply Chain Cloud organization
+  // discovered/traded-with through the Trading Community. Every existing
+  // Quotation/PurchaseOrder/Shipment/CustomsDeclaration relation below keeps
+  // pointing at this same Supplier row exactly as it always has; this field
+  // is a pure add-on fact, never a schema change to those flows. See
+  // lib/trading-community.ts.
+  linkedOrgId String?
+  linkedOrg   Organization? @relation("SupplierLinkedOrg", fields: [linkedOrgId], references: [id])
+
+  contacts            SupplierContact[]
+  documents           SupplierDocument[]
+  certifications      SupplierCertification[]
+  products            Product[]
+  rfqInvites          RFQSupplierInvite[]
+  quotations          Quotation[]
+  purchaseOrders      PurchaseOrder[]
+  invoices            SupplierInvoice[]
+  contracts           Contract[]
+  nonConformances     NonConformance[]
+  customsDeclarations CustomsDeclaration[]    @relation("DeclarationExporter")
+
+  // Sustainable Supply Chain Data Capture — see lib/sustainability.ts. Only
+  // meaningful for a PRIVATE (non-platform) supplier: a linked platform
+  // org's real ESG data lives on ITS OWN OrganizationSustainabilityProfile
+  // instead (one org, one set of real practices, not one per buyer).
+  sustainabilityRequests SupplierSustainabilityRequest[]
+
+  @@unique([orgId, name])
+  @@index([orgId, status])
+  @@index([linkedOrgId])
+  @@map("suppliers")
+}
+
+model SupplierContact {
+  id         String   @id @default(cuid())
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  name      String
+  title     String?
+  email     String?
+  phone     String?
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([supplierId])
+  @@map("supplier_contacts")
+}
+
+enum SupplierDocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model SupplierDocument {
+  id         String   @id @default(cuid())
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  type       String // e.g. "business_license", "tax_certificate", "bank_letter"
+  fileUrl    String
+  fileName   String
+  status     SupplierDocumentStatus @default(PENDING)
+  reviewNote String?
+  createdAt  DateTime               @default(now())
+
+  @@index([supplierId])
+  @@map("supplier_documents")
+}
+
+model SupplierCertification {
+  id         String   @id @default(cuid())
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  name              String // e.g. "ISO 9001"
+  issuingBody       String?
+  certificateNumber String?
+  issuedDate        DateTime?
+  expiryDate        DateTime?
+  documentUrl       String?
+  createdAt         DateTime  @default(now())
+
+  @@index([supplierId])
+  @@map("supplier_certifications")
+}
+
+model ProductCategory {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name     String
+  parentId String?
+  parent   ProductCategory?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  children ProductCategory[] @relation("CategoryHierarchy")
+
+  products  Product[]
+  budgets   Budget[]
+  createdAt DateTime  @default(now())
+
+  @@unique([orgId, name])
+  @@index([orgId])
+  @@map("product_categories")
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  DISCONTINUED
+}
+
+model Product {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  sku    String
+  name   String
+  status ProductStatus @default(ACTIVE)
+
+  categoryId String?
+  category   ProductCategory? @relation(fields: [categoryId], references: [id])
+
+  description     String?
+  uom             String   @default("EA") // unit of measure: EA, KG, L, M, ...
+  hsCode          String?
+  countryOfOrigin String?
+  barcode         String?
+  weightKg        Decimal? @db.Decimal(10, 3) // net unit weight — used for customs declaration weight totals
+
+  cost         Decimal? @db.Decimal(14, 4)
+  sellingPrice Decimal? @db.Decimal(14, 4)
+
+  batchTracked  Boolean @default(false)
+  serialTracked Boolean @default(false)
+
+  reorderPoint Int? // when total on-hand stock falls to/below this, a reorder notification + draft requisition is created
+  safetyStock  Int?
+
+  attributes Json? // configurable per-product attributes (color, size, spec, ...)
+
+  supplierId String?
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  requisitionLines        RequisitionLine[]
+  rfqLines                RFQLine[]
+  poLines                 POLine[]
+  inventoryTransactions   InventoryTransaction[]
+  stockCountLines         StockCountLine[]
+  boms                    BOM[]                    @relation("BomForProduct")
+  usedInBomComponents     BOMComponent[]           @relation("BomComponentProduct")
+  usedInBomByProducts     BOMByProduct[]           @relation("BomByProduct")
+  routings                Routing[]                @relation("RoutingForProduct")
+  productionOrders        ProductionOrder[]        @relation("ProductionOrderProduct")
+  materialIssues          MaterialIssue[]          @relation("MaterialIssueProduct")
+  inspectionPlans         InspectionPlan[]
+  nonConformances         NonConformance[]
+  sparePartUsages         SparePartUsage[]
+  shipmentCargoLines      ShipmentCargoLine[]
+  tradePermits            TradePermit[]
+  stockReservations       StockReservation[]
+  customsDeclarationLines CustomsDeclarationLine[]
+  marketplaceListings     MarketplaceListing[]
+
+  @@unique([orgId, sku])
+  @@index([orgId, status])
+  @@index([orgId, categoryId])
+  @@map("products")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 — Procurement & Sourcing
+// ---------------------------------------------------------------------------
+
+/**
+ * A generic, data-driven approval chain: `steps` is an ordered array of
+ * { stepOrder, roleName, minAmount?, maxAmount? }. Reused across Requisition,
+ * PurchaseOrder, Contract (and later Invoice) via `entityType`, instead of
+ * hard-coding approval logic per entity or per org.
+ */
+model ApprovalWorkflow {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  entityType String // "Requisition" | "PurchaseOrder" | "Contract"
+  name       String
+  steps      Json // [{ stepOrder, roleName, minAmount?, maxAmount? }]
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  requests ApprovalRequest[]
+
+  @@index([orgId, entityType])
+  @@map("approval_workflows")
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model ApprovalRequest {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  entityType String
+  entityId   String
+  workflowId String?
+  workflow   ApprovalWorkflow? @relation(fields: [workflowId], references: [id])
+
+  currentStep Int            @default(0)
+  status      ApprovalStatus @default(PENDING)
+  amount      Decimal?       @db.Decimal(14, 2)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  decisions ApprovalDecision[]
+
+  @@index([orgId, entityType, entityId])
+  @@map("approval_requests")
+}
+
+model ApprovalDecision {
+  id                String          @id @default(cuid())
+  approvalRequestId String
+  approvalRequest   ApprovalRequest @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
+
+  stepIndex  Int
+  approverId String
+  decision   String // "APPROVED" | "REJECTED"
+  note       String?
+  createdAt  DateTime @default(now())
+
+  @@index([approvalRequestId])
+  @@map("approval_decisions")
+}
+
+enum RequisitionStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  CONVERTED
+}
+
+model Requisition {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  requestedById String
+  requestedBy   User   @relation(fields: [requestedById], references: [id])
+
+  status        RequisitionStatus @default(DRAFT)
+  department    String?
+  currency      String            @default("USD")
+  justification String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  lines RequisitionLine[]
+  rfqs  RFQ[]
+
+  @@index([orgId, status])
+  @@map("requisitions")
+}
+
+model RequisitionLine {
+  id            String      @id @default(cuid())
+  requisitionId String
+  requisition   Requisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id])
+  description String
+  qty         Decimal  @db.Decimal(14, 4)
+  uom         String   @default("EA")
+  targetPrice Decimal? @db.Decimal(14, 4)
+
+  @@index([requisitionId])
+  @@map("requisition_lines")
+}
+
+enum RfqStatus {
+  OPEN
+  QUOTES_RECEIVED
+  AWARDED
+  CLOSED
+}
+
+// Trading Community visibility — controls whether other organizations can
+// ever discover a row through lib/community-db.ts. PRIVATE (the default
+// everywhere it's used) preserves today's behavior exactly; nothing becomes
+// cross-tenant-visible just because a module is entitled, only when an org
+// explicitly changes this.
+enum TradeVisibility {
+  PRIVATE
+  COMMUNITY
+  SELECTED_PARTNERS
+}
+
+model RFQ {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  requisitionId String?
+  requisition   Requisition? @relation(fields: [requisitionId], references: [id])
+
+  title   String
+  status  RfqStatus @default(OPEN)
+  dueDate DateTime?
+
+  deliveryLocation      String?
+  requiredDeliveryDate  DateTime?
+  paymentTermsRequested String?
+  incoterm              String?
+  quotationValidityDays Int?
+
+  // Trading Community — default PRIVATE means an RFQ never becomes
+  // discoverable by other orgs unless the buyer explicitly publishes it.
+  visibility TradeVisibility @default(PRIVATE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lines      RFQLine[]
+  invites    RFQSupplierInvite[]
+  quotations Quotation[]
+  trades     Trade[]
+
+  @@index([orgId, status])
+  @@index([orgId, visibility])
+  @@map("rfqs")
+}
+
+model RFQLine {
+  id    String @id @default(cuid())
+  rfqId String
+  rfq   RFQ    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  productId     String?
+  product       Product? @relation(fields: [productId], references: [id])
+  description   String
+  specification String? // e.g. thickness, width, grade — free text since specs vary wildly by product category
+  qty           Decimal  @db.Decimal(14, 4)
+  uom           String   @default("EA")
+
+  quotationLines QuotationLine[]
+
+  @@index([rfqId])
+  @@map("rfq_lines")
+}
+
+enum RfqInviteStatus {
+  INVITED
+  RESPONDED
+  DECLINED
+}
+
+model RFQSupplierInvite {
+  id    String @id @default(cuid())
+  rfqId String
+  rfq   RFQ    @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+
+  supplierId String
+  supplier   Supplier        @relation(fields: [supplierId], references: [id])
+  status     RfqInviteStatus @default(INVITED)
+  invitedAt  DateTime        @default(now())
+
+  // A supplier has no login of its own — this token is the entire auth
+  // model for the public quote-submission link, same pattern as
+  // TransportJob's public share link. Long and random enough to not be
+  // guessable; never derived from the invite's numeric id.
+  publicToken String    @unique @default(cuid())
+  emailSentAt DateTime?
+
+  @@unique([rfqId, supplierId])
+  @@index([rfqId])
+  @@map("rfq_supplier_invites")
+}
+
+enum QuotationStatus {
+  SUBMITTED
+  AWARDED
+  REJECTED
+}
+
+model Quotation {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  rfqId String
+  rfq   RFQ    @relation(fields: [rfqId], references: [id])
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+
+  // Trading Community bridge — set only when this quotation was submitted by
+  // a real platform organization (via a community/cross-tenant RFQ) rather
+  // than typed in directly by the buyer. Lets the responding org find and
+  // manage "its own" quotation without knowing the buyer's internal
+  // Supplier id. See lib/trading-community.ts.
+  respondingOrgId String?
+  respondingOrg   Organization? @relation("QuotationRespondingOrg", fields: [respondingOrgId], references: [id])
+
+  status                QuotationStatus @default(SUBMITTED)
+  currency              String          @default("USD")
+  validUntil            DateTime?
+  // Landed-cost breakdown for comparing suppliers before committing to a PO
+  // (distinct from FreightCost below, which tracks actuals *after* a
+  // shipment exists) — landed cost = lines total + all of these.
+  originInlandCost      Decimal?        @db.Decimal(14, 2) // origin-country inland transport to port/airport
+  freightCost           Decimal?        @db.Decimal(14, 2) // international ocean/air freight
+  insuranceCost         Decimal?        @db.Decimal(14, 2)
+  dutyCost              Decimal?        @db.Decimal(14, 2) // customs duty + import tax
+  portChargesCost       Decimal?        @db.Decimal(14, 2) // THC, handling, port fees
+  destinationInlandCost Decimal?        @db.Decimal(14, 2) // destination-country inland transport
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  lines          QuotationLine[]
+  purchaseOrders PurchaseOrder[]
+  trade          Trade?
+
+  // One quotation per supplier per RFQ — resubmitting through the public
+  // link (lib/rfqs.ts's submitPublicQuotation) updates it in place instead
+  // of creating a second competing row for the same supplier.
+  @@unique([rfqId, supplierId])
+  @@index([orgId, rfqId])
+  @@index([respondingOrgId])
+  @@map("quotations")
+}
+
+model QuotationLine {
+  id          String    @id @default(cuid())
+  quotationId String
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  rfqLineId    String
+  rfqLine      RFQLine @relation(fields: [rfqLineId], references: [id])
+  unitPrice    Decimal @db.Decimal(14, 4)
+  leadTimeDays Int?
+  moq          Int?
+
+  @@index([quotationId])
+  @@map("quotation_lines")
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SENT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CLOSED
+  CANCELLED
+}
+
+model PurchaseOrder {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  poNumber String
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+
+  quotationId String?
+  quotation   Quotation? @relation(fields: [quotationId], references: [id])
+
+  status    PurchaseOrderStatus @default(DRAFT)
+  incoterms String?
+  currency  String              @default("USD")
+  isBlanket Boolean             @default(false)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  lines         POLine[]
+  goodsReceipts GoodsReceipt[]
+  invoices      SupplierInvoice[]
+  shipments     Shipment[]
+  trade         Trade?
+
+  @@unique([orgId, poNumber])
+  @@unique([quotationId]) // one PO per awarded quotation — blocks double-clicking "Generate PO" into duplicate orders
+  @@index([orgId, status])
+  @@map("purchase_orders")
+}
+
+model POLine {
+  id   String        @id @default(cuid())
+  poId String
+  po   PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id])
+  description String
+  qty         Decimal  @db.Decimal(14, 4)
+  unitPrice   Decimal  @db.Decimal(14, 4)
+  receivedQty Decimal  @default(0) @db.Decimal(14, 4)
+
+  goodsReceiptLines       GoodsReceiptLine[]
+  invoiceLines            SupplierInvoiceLine[]
+  shipmentCargoLines      ShipmentCargoLine[]
+  customsDeclarationLines CustomsDeclarationLine[]
+
+  @@index([poId])
+  @@map("po_lines")
+}
+
+enum GoodsReceiptStatus {
+  PENDING
+  COMPLETED
+}
+
+model GoodsReceipt {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  poId String
+  po   PurchaseOrder @relation(fields: [poId], references: [id])
+
+  receivedById String
+  receivedBy   User   @relation(fields: [receivedById], references: [id])
+
+  status     GoodsReceiptStatus @default(COMPLETED)
+  receivedAt DateTime           @default(now())
+  notes      String?
+
+  lines GoodsReceiptLine[]
+
+  @@index([orgId, poId])
+  @@map("goods_receipts")
+}
+
+model GoodsReceiptLine {
+  id        String       @id @default(cuid())
+  receiptId String
+  receipt   GoodsReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  poLineId    String
+  poLine      POLine  @relation(fields: [poLineId], references: [id])
+  qtyReceived Decimal @db.Decimal(14, 4)
+  condition   String? // "good" | "damaged"
+
+  @@index([receiptId])
+  @@map("goods_receipt_lines")
+}
+
+enum SupplierInvoiceStatus {
+  PENDING
+  MATCHED
+  MISMATCHED
+  PAID
+}
+
+model SupplierInvoice {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+
+  poId String?
+  po   PurchaseOrder? @relation(fields: [poId], references: [id])
+
+  invoiceNumber String
+  amount        Decimal               @db.Decimal(14, 2)
+  currency      String                @default("USD")
+  status        SupplierInvoiceStatus @default(PENDING)
+  dueDate       DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  lines SupplierInvoiceLine[]
+
+  @@unique([orgId, invoiceNumber])
+  @@index([orgId, status])
+  @@map("supplier_invoices")
+}
+
+model SupplierInvoiceLine {
+  id        String          @id @default(cuid())
+  invoiceId String
+  invoice   SupplierInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  poLineId  String?
+  poLine    POLine? @relation(fields: [poLineId], references: [id])
+  qty       Decimal @db.Decimal(14, 4)
+  unitPrice Decimal @db.Decimal(14, 4)
+
+  @@index([invoiceId])
+  @@map("supplier_invoice_lines")
+}
+
+enum ContractStatus {
+  DRAFT
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
+model Contract {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+
+  title     String
+  type      String // "framework" | "purchase" | "service"
+  status    ContractStatus @default(DRAFT)
+  startDate DateTime
+  endDate   DateTime
+  value     Decimal?       @db.Decimal(14, 2)
+  currency  String?        @default("USD")
+  terms     String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([orgId, status])
+  @@index([orgId, endDate])
+  @@map("contracts")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4 — Logistics, Shipments & International Trade
+// ---------------------------------------------------------------------------
+
+enum ShipmentStatus {
+  PLANNED
+  BOOKED
+  PICKUP
+  AT_ORIGIN
+  IN_TRANSIT
+  AT_PORT
+  CUSTOMS
+  RELEASED
+  IN_TRANSIT_INLAND
+  DELIVERED
+}
+
+model Shipment {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  poId String?
+  po   PurchaseOrder? @relation(fields: [poId], references: [id])
+
+  carrierId String?
+  carrier   Carrier? @relation("ShipmentCarrier", fields: [carrierId], references: [id])
+
+  freightForwarderId String?
+  freightForwarder   Carrier? @relation("ShipmentFreightForwarder", fields: [freightForwarderId], references: [id])
+
+  // Human-readable reference (e.g. "EAC-2026-000458"), auto-generated by
+  // lib/shipments.ts's nextShipmentReference() — nullable only so existing
+  // rows pre-dating this field aren't broken by a NOT NULL migration.
+  referenceNumber String?
+
+  shipmentType     String? // IMPORT | EXPORT | DOMESTIC | TRANSFER
+  priority         String  @default("NORMAL") // NORMAL | URGENT
+  customerName     String? // who this shipment is ultimately for — no formal Customer entity exists yet, plain text for now
+  bookingReference String?
+
+  incoterm         String? // EXW | FCA | FOB | CFR | CIF | CPT | CIP | DAP | DPU | DDP | ...
+  incotermLocation String? // e.g. "Mombasa Port" — where cost/risk transfers
+
+  mode        String // "sea" | "air" | "road" | "rail"
+  originPort  String // port/airport/terminal — the international leg
+  destPort    String
+  etd         DateTime?
+  eta         DateTime?
+  status      ShipmentStatus @default(PLANNED)
+  trackingRef String?
+
+  // Door-to-door origin/destination — distinct from originPort/destPort
+  // above, which is just the international port/airport/terminal leg.
+  originCountry  String?
+  originCity     String?
+  originFacility String?
+  originAddress  String?
+  originLat      Float?
+  originLng      Float?
+  destCountry    String?
+  destCity       String?
+  destFacility   String?
+  destAddress    String?
+  destLat        Float?
+  destLng        Float?
+
+  // Customs & trade compliance
+  customsDeclarationNumber String?
+  customsRegime            String? // IMPORT | EXPORT | TRANSIT | WAREHOUSING | TEMPORARY_IMPORT | RE_EXPORT | EAC_TRANSFER — see CUSTOMS_REGIMES
+  customsStatus            String? // see CUSTOMS_STATUSES in lib/validations/logistics.ts for the full tracked stage list
+  customsOffice            String? // the customs office/border post/port handling this declaration
+  customsProcedureCode     String? // national customs procedure code (CPC), e.g. Uganda's ASYCUDA extended procedure codes
+  customsReleaseNumber     String? // release/exit note number issued once customs releases the cargo
+  customsBroker            String?
+  customsClearanceDate     DateTime?
+  masterBlNumber           String? // Master Bill of Lading / Master AWB number
+  houseBlNumber            String? // House Bill of Lading / House AWB number
+  exchangeRate             Decimal?  @db.Decimal(14, 6) // rate used to convert the declared currency to the customs valuation currency
+  dutiesAmount             Decimal?  @db.Decimal(14, 2)
+  taxesAmount              Decimal?  @db.Decimal(14, 2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  containers          Container[]
+  milestones          ShipmentMilestone[]
+  documents           CustomsDocument[]
+  freightCosts        FreightCost[]
+  checkpoints         ShipmentCheckpoint[]
+  proofOfDelivery     ProofOfDelivery?
+  transportJobs       TransportJob[]
+  cargoLines          ShipmentCargoLine[]
+  legs                ShipmentLeg[]
+  tradePermits        TradePermit[]
+  portOperationEvents PortOperationEvent[]
+  sensorReadings      SensorReading[]
+  customsDeclarations CustomsDeclaration[]
+  trade               Trade?
+
+  @@unique([orgId, referenceNumber])
+  @@index([orgId, status])
+  @@index([orgId, carrierId])
+  @@map("shipments")
+}
+
+model ShipmentCargoLine {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id])
+  poLineId  String?
+  poLine    POLine?  @relation(fields: [poLineId], references: [id])
+
+  description        String
+  qty                Decimal  @db.Decimal(14, 4)
+  unit               String   @default("EA")
+  grossWeightKg      Decimal? @db.Decimal(12, 3)
+  netWeightKg        Decimal? @db.Decimal(12, 3)
+  volumeCbm          Decimal? @db.Decimal(12, 3)
+  hsCode             String?
+  hsDescription      String? // official tariff description for the HS code (customs classification wording, not the commercial description above)
+  dutyRatePercent    Decimal? @db.Decimal(6, 3)
+  vatRatePercent     Decimal? @db.Decimal(6, 3)
+  exciseRatePercent  Decimal? @db.Decimal(6, 3)
+  requiredPermits    String? // e.g. "Import permit, Phytosanitary certificate"
+  importRestrictions String?
+  countryOfOrigin    String?
+  packageType        String?
+  numberOfPackages   Int?
+  dangerousGoods     Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  @@index([shipmentId])
+  @@map("shipment_cargo_lines")
+}
+
+/**
+ * One shipment can move through several legs (e.g. truck to origin port,
+ * vessel across the ocean, truck again to final warehouse), each potentially
+ * with its own carrier and conveyance — this is what makes door-to-door
+ * multimodal routing possible instead of one carrier per shipment.
+ */
+model ShipmentLeg {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  legNumber    Int
+  mode         String // sea | air | road | rail
+  fromLocation String
+  toLocation   String
+
+  carrierId String?
+  carrier   Carrier? @relation("ShipmentLegCarrier", fields: [carrierId], references: [id])
+
+  vehicleRegistration String?
+  driverName          String?
+  vesselName          String?
+  voyageNumber        String?
+  flightNumber        String?
+
+  status String    @default("PLANNED") // PLANNED | IN_TRANSIT | COMPLETE
+  etd    DateTime?
+  eta    DateTime?
+  atd    DateTime? // actual time of departure
+  ata    DateTime? // actual time of arrival
+
+  createdAt DateTime @default(now())
+
+  @@index([shipmentId])
+  @@map("shipment_legs")
+}
+
+/**
+ * A freight carrier / forwarder your org ships with. Distinct from Supplier
+ * (which represents a goods vendor) — a Carrier can optionally have its own
+ * portal users (see User.carrierId) who log in and see only the shipments
+ * assigned to them, nothing else in the org.
+ */
+model Carrier {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  // Basic profile
+  carrierCode String? // internal id, e.g. "CAR-UG-000001" — auto-generated by lib/carriers.ts, not SCAC (many carriers, esp. road transporters, don't have one)
+  name        String // legal / registered company name
+  tradingName String?
+  carrierType String? // ROAD | AIR | OCEAN | RAIL | COURIER | FREIGHT_FORWARDER | THIRD_PARTY_LOGISTICS | CUSTOMS_AGENT
+  scacCode    String? // Standard Carrier Alpha Code — optional, mainly relevant for ocean/rail in some markets
+  taxId       String? // tax ID / registration number
+  status      String  @default("ACTIVE") // ACTIVE | INACTIVE | BLOCKED
+  rating      Float? // 0-5, manually set by staff for now — not a computed reputation score in v1
+
+  // Primary contact (quick-access fields; full contact list is CarrierContact[])
+  contactName    String?
+  contactEmail   String?
+  contactPhone   String?
+  website        String?
+  emergencyPhone String? // 24-hour / emergency contact number
+
+  // Address & location
+  country          String?
+  city             String?
+  physicalAddress  String?
+  postalAddress    String?
+  latitude         Float?
+  longitude        Float?
+  operatingRegions String[] // e.g. ["Uganda", "Kenya", "Tanzania"]
+
+  // Transport capabilities & fleet
+  transportModes        String[] // Road | Air | Ocean | Rail | Courier
+  vehicleTypes          String[] // Flatbed, Trailer, Truck, Van, ...
+  numberOfVehicles      Int?
+  maxCapacityTonnes     Decimal? @db.Decimal(10, 2)
+  cargoTypesAccepted    String[]
+  dangerousGoods        Boolean  @default(false)
+  refrigerated          Boolean  @default(false)
+  oversizedCargo        Boolean  @default(false)
+  crossBorder           Boolean  @default(false)
+  gpsTrackingCapability Boolean  @default(false)
+
+  // Commercial & financial
+  defaultCurrency   String?
+  paymentTerms      String?
+  creditTerms       String?
+  bankName          String?
+  bankAccountName   String?
+  bankAccountNumber String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shipments                        Shipment[]           @relation("ShipmentCarrier")
+  freightForwarderShipments        Shipment[]           @relation("ShipmentFreightForwarder")
+  legs                             ShipmentLeg[]        @relation("ShipmentLegCarrier")
+  users                            User[]
+  transportQuotes                  TransportQuote[]
+  bookedTransportJobs              TransportJob[]       @relation("BookedTransportJobs")
+  contacts                         CarrierContact[]
+  documents                        CarrierDocument[]
+  rates                            CarrierRate[]
+  customsDeclarationsAsAgent       CustomsDeclaration[] @relation("DeclarationDeclarantAgent")
+  customsDeclarationsAsTransporter CustomsDeclaration[] @relation("DeclarationTransporterCarrier")
+
+  @@unique([orgId, carrierCode])
+  @@index([orgId])
+  @@map("carriers")
+}
+
+model CarrierContact {
+  id        String  @id @default(cuid())
+  carrierId String
+  carrier   Carrier @relation(fields: [carrierId], references: [id], onDelete: Cascade)
+
+  name        String
+  title       String? // e.g. Operations Manager, Dispatch Officer, Accounts Contact
+  email       String?
+  phone       String?
+  isPrimary   Boolean  @default(false)
+  isEmergency Boolean  @default(false) // 24-hour / emergency contact
+  createdAt   DateTime @default(now())
+
+  @@index([carrierId])
+  @@map("carrier_contacts")
+}
+
+model CarrierDocument {
+  id        String  @id @default(cuid())
+  carrierId String
+  carrier   Carrier @relation(fields: [carrierId], references: [id], onDelete: Cascade)
+
+  type           String // registration_certificate | transport_license | insurance_certificate | tax_certificate | operating_permit | driver_license | vehicle_insurance | other
+  documentNumber String?
+  issueDate      DateTime?
+  expiryDate     DateTime? // status (active/expiring soon/expired) is computed live from this, not stored
+  fileUrl        String?
+  fileName       String?
+  createdAt      DateTime  @default(now())
+
+  @@index([carrierId])
+  @@map("carrier_documents")
+}
+
+model CarrierRate {
+  id        String  @id @default(cuid())
+  carrierId String
+  carrier   Carrier @relation(fields: [carrierId], references: [id], onDelete: Cascade)
+
+  originLocation String
+  destLocation   String
+  vehicleType    String?
+  rate           Decimal  @db.Decimal(14, 2)
+  currency       String   @default("USD")
+  createdAt      DateTime @default(now())
+
+  @@index([carrierId])
+  @@map("carrier_rates")
+}
+
+model Container {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  containerNo String
+  sealNo      String?
+
+  containerType   String? // Dry | Reefer | Open Top | Flat Rack | ...
+  containerSize   String? // 20GP | 40GP | 40HC | ...
+  grossWeightKg   Decimal?  @db.Decimal(10, 2)
+  tareWeightKg    Decimal?  @db.Decimal(10, 2)
+  vgmKg           Decimal?  @db.Decimal(10, 2) // Verified Gross Mass
+  loadingDate     DateTime?
+  status          String? // EMPTY | LOADED
+  condition       String?
+  temperatureC    Float? // reefer containers only
+  currentLocation String?
+
+  @@index([shipmentId])
+  @@map("containers")
+}
+
+model ShipmentMilestone {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  status    ShipmentStatus
+  location  String?
+  note      String?
+  createdAt DateTime       @default(now())
+
+  recordedById String?
+  recordedBy   User?   @relation(fields: [recordedById], references: [id])
+  documentUrl  String? // link to a supporting document for this event, if any
+
+  @@index([shipmentId])
+  @@map("shipment_milestones")
+}
+
+model CustomsDocument {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  type      String // "certificate_of_origin" | "commercial_invoice" | "packing_list" | "bill_of_lading" | "airway_bill"
+  fileUrl   String
+  fileName  String
+  createdAt DateTime @default(now())
+
+  @@index([shipmentId])
+  @@map("customs_documents")
+}
+
+model FreightCost {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  type     String // "freight" | "insurance" | "duty" | "tax" | "handling" | "other"
+  amount   Decimal @db.Decimal(14, 2)
+  currency String  @default("USD")
+
+  @@index([shipmentId])
+  @@map("freight_costs")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5 — Warehouse & Inventory
+// ---------------------------------------------------------------------------
+
+model Warehouse {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name          String
+  warehouseCode String? // internal id, e.g. "WH-KE-001" — auto-generated by lib/warehouses.ts
+  type          String? // DISTRIBUTION_CENTER | FULFILLMENT_CENTER | MANUFACTURING_WAREHOUSE | RAW_MATERIALS_WAREHOUSE | FINISHED_GOODS_WAREHOUSE | COLD_STORAGE | BONDED_WAREHOUSE | TRANSIT_WAREHOUSE | CROSS_DOCKING_FACILITY | THIRD_PARTY_LOGISTICS | PORT_WAREHOUSE | AIRPORT_CARGO_WAREHOUSE
+  description   String?
+  status        String  @default("ACTIVE") // ACTIVE | INACTIVE | UNDER_MAINTENANCE | CLOSED
+
+  address       String?
+  addressLine2  String?
+  country       String?
+  stateProvince String?
+  city          String?
+  postalCode    String?
+  latitude      Float?
+  longitude     Float?
+  timezone      String?
+
+  totalCapacity           Float?
+  capacityUnit            String?
+  floorAreaSqm            Float?
+  maxWeightCapacityTonnes Float?
+  loadingDocks            Int?
+  storageLocations        Int?
+  storageCapabilities     String[]
+
+  is24x7              Boolean @default(false)
+  operatingHoursNote  String?
+  receivingHours      String?
+  dispatchHours       String?
+  appointmentRequired Boolean @default(false)
+
+  transportAccess  String[]
+  vehicleAccess    String[]
+  loadingEquipment String[]
+
+  isBonded                  Boolean @default(false)
+  isCustomsControlled       Boolean @default(false)
+  isFreeTradeZone           Boolean @default(false)
+  customsRegistrationNumber String?
+  bondLicenseNumber         String?
+  nearestPort               String?
+  nearestAirport            String?
+  nearestBorderCrossing     String?
+
+  certifications   String[]
+  securityFeatures String[]
+
+  allowNegativeInventory Boolean @default(false)
+  enableBinLocations     Boolean @default(true)
+  enableBatchTracking    Boolean @default(false)
+  enableSerialTracking   Boolean @default(false)
+  enableExpiryTracking   Boolean @default(false)
+  enableCycleCounting    Boolean @default(true)
+  defaultReorderMethod   String  @default("MANUAL") // MANUAL | REORDER_POINT | DEMAND_FORECAST | AI_RECOMMENDED — stored as a preference only, no forecasting engine implemented
+
+  zones                           WarehouseZone[]
+  transactions                    InventoryTransaction[]
+  stockCounts                     StockCount[]
+  productionOrders                ProductionOrder[]      @relation("ProductionOrderConsumptionWarehouse")
+  productionOrdersAsFinishedGoods ProductionOrder[]      @relation("ProductionOrderFinishedGoodsWarehouse")
+  stockReservations               StockReservation[]
+  contacts                        WarehouseContact[]
+  sensorReadings                  SensorReading[]
+  createdAt                       DateTime               @default(now())
+
+  @@unique([orgId, name])
+  @@unique([orgId, warehouseCode])
+  @@index([orgId])
+  @@map("warehouses")
+}
+
+model WarehouseContact {
+  id          String    @id @default(cuid())
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  name        String
+  title       String?
+  email       String?
+  phone       String?
+  isPrimary   Boolean @default(false)
+  isEmergency Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  @@index([warehouseId])
+  @@map("warehouse_contacts")
+}
+
+model WarehouseZone {
+  id          String    @id @default(cuid())
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  name String
+  type String @default("storage") // "receiving" | "storage" | "picking" | "quarantine" | "dispatch"
+
+  bins Bin[]
+
+  @@index([warehouseId])
+  @@map("warehouse_zones")
+}
+
+model Bin {
+  id     String        @id @default(cuid())
+  zoneId String
+  zone   WarehouseZone @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  code String
+
+  transactions InventoryTransaction[]
+
+  @@unique([zoneId, code])
+  @@index([zoneId])
+  @@map("bins")
+}
+
+enum InventoryTransactionType {
+  RECEIPT
+  ISSUE
+  ADJUSTMENT
+  TRANSFER
+  CYCLE_COUNT
+  DAMAGE
+  RETURN
+}
+
+model InventoryTransaction {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id])
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+  binId       String?
+  bin         Bin?      @relation(fields: [binId], references: [id])
+
+  type          InventoryTransactionType
+  qty           Decimal                  @db.Decimal(14, 4) // signed: positive = increases stock, negative = decreases
+  referenceType String? // e.g. "GoodsReceipt", "Shipment", "ProductionOrder"
+  referenceId   String?
+  transferRef   String? // shared id linking the OUT+IN pair of a warehouse-to-warehouse transfer
+  notes         String?
+
+  createdById String
+  createdBy   User     @relation(fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  @@index([orgId, productId, warehouseId])
+  @@index([orgId, createdAt])
+  @@map("inventory_transactions")
+}
+
+enum StockReservationStatus {
+  ACTIVE
+  RELEASED
+}
+
+/**
+ * Stock set aside for a specific purpose (a customer order, a production
+ * run, etc.) without physically moving it — reduces "available to promise"
+ * (onHand - reserved) without touching onHand itself, which only changes
+ * via InventoryTransaction. Deliberately its own model rather than another
+ * InventoryTransactionType, since a reservation isn't a physical movement.
+ */
+model StockReservation {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id])
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+
+  qty    Decimal                @db.Decimal(14, 4)
+  reason String?
+  status StockReservationStatus @default(ACTIVE)
+
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  releasedAt  DateTime?
+
+  @@index([orgId, productId, warehouseId, status])
+  @@map("stock_reservations")
+}
+
+enum StockCountStatus {
+  DRAFT
+  IN_PROGRESS
+  COMPLETED
+}
+
+model StockCount {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  warehouseId String
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id])
+
+  status    StockCountStatus @default(DRAFT)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  lines StockCountLine[]
+
+  @@index([orgId, warehouseId])
+  @@map("stock_counts")
+}
+
+model StockCountLine {
+  id           String     @id @default(cuid())
+  stockCountId String
+  stockCount   StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id])
+  systemQty  Decimal  @db.Decimal(14, 4)
+  countedQty Decimal? @db.Decimal(14, 4)
+
+  @@index([stockCountId])
+  @@map("stock_count_lines")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6 — Manufacturing
+// ---------------------------------------------------------------------------
+
+model BOM {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  productId String
+  product   Product  @relation("BomForProduct", fields: [productId], references: [id])
+  version   String   @default("1.0")
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  components       BOMComponent[]
+  byProducts       BOMByProduct[]
+  productionOrders ProductionOrder[]
+
+  @@index([orgId, productId])
+  @@map("boms")
+}
+
+model BOMComponent {
+  id    String @id @default(cuid())
+  bomId String
+  bom   BOM    @relation(fields: [bomId], references: [id], onDelete: Cascade)
+
+  componentProductId String
+  componentProduct   Product @relation("BomComponentProduct", fields: [componentProductId], references: [id])
+  qtyPer             Decimal @db.Decimal(14, 4) // qty of component needed per 1 unit of finished good
+  uom                String  @default("EA")
+
+  @@index([bomId])
+  @@map("bom_components")
+}
+
+/**
+ * A secondary output credited alongside the main product when a production order completes (e.g. offcuts, by-product chemicals).
+ */
+model BOMByProduct {
+  id    String @id @default(cuid())
+  bomId String
+  bom   BOM    @relation(fields: [bomId], references: [id], onDelete: Cascade)
+
+  productId   String
+  product     Product @relation("BomByProduct", fields: [productId], references: [id])
+  qtyPer      Decimal @db.Decimal(14, 4) // qty of by-product generated per 1 unit of the finished good
+  description String?
+
+  @@index([bomId])
+  @@map("bom_by_products")
+}
+
+model WorkCenter {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name               String
+  description        String?
+  laborRatePerHour   Decimal? @db.Decimal(10, 2)
+  machineRatePerHour Decimal? @db.Decimal(10, 2)
+
+  routingSteps              RoutingStep[]
+  equipment                 Equipment[]
+  productionOrderOperations ProductionOrderOperation[]
+
+  @@unique([orgId, name])
+  @@index([orgId])
+  @@map("work_centers")
+}
+
+model Routing {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  productId String
+  product   Product @relation("RoutingForProduct", fields: [productId], references: [id])
+  name      String
+
+  steps            RoutingStep[]
+  productionOrders ProductionOrder[]
+
+  @@index([orgId, productId])
+  @@map("routings")
+}
+
+model RoutingStep {
+  id        String  @id @default(cuid())
+  routingId String
+  routing   Routing @relation(fields: [routingId], references: [id], onDelete: Cascade)
+
+  stepOrder       Int
+  workCenterId    String
+  workCenter      WorkCenter @relation(fields: [workCenterId], references: [id])
+  description     String?
+  standardMinutes Int?
+
+  @@index([routingId])
+  @@map("routing_steps")
+}
+
+enum ProductionOrderStatus {
+  DRAFT
+  RELEASED
+  IN_PROGRESS
+  COMPLETED
+  CLOSED
+  CANCELLED
+}
+
+model ProductionOrder {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  orderNumber String? // e.g. "MO-00001" — auto-generated by lib/manufacturing.ts's nextProductionOrderNumber()
+
+  productId String
+  product   Product  @relation("ProductionOrderProduct", fields: [productId], references: [id])
+  bomId     String
+  bom       BOM      @relation(fields: [bomId], references: [id])
+  routingId String?
+  routing   Routing? @relation(fields: [routingId], references: [id])
+
+  // "warehouse" is where raw materials are consumed from; finished goods are
+  // credited to finishedGoodsWarehouseId if set, else back to warehouseId —
+  // separate fields because in real manufacturing these are often different
+  // physical locations (see completeProductionOrder in lib/manufacturing.ts).
+  warehouseId              String
+  warehouse                Warehouse  @relation("ProductionOrderConsumptionWarehouse", fields: [warehouseId], references: [id])
+  finishedGoodsWarehouseId String?
+  finishedGoodsWarehouse   Warehouse? @relation("ProductionOrderFinishedGoodsWarehouse", fields: [finishedGoodsWarehouseId], references: [id])
+
+  productionType          String @default("STANDARD") // STANDARD | MAKE_TO_ORDER | REWORK | PROTOTYPE
+  priority                String @default("NORMAL") // LOW | NORMAL | HIGH | URGENT
+  schedulingMode          String @default("MANUAL") // FORWARD | BACKWARD | MANUAL
+  materialReservationMode String @default("NOT_YET") // AUTOMATIC | MANUAL | NOT_YET — a stated preference; reservations are still made explicitly via the Inventory reservation API
+
+  plannedStartDate      DateTime?
+  plannedCompletionDate DateTime?
+  customerDeliveryDate  DateTime?
+
+  qty      Decimal               @db.Decimal(14, 4)
+  scrapQty Decimal               @default(0) @db.Decimal(14, 4)
+  status   ProductionOrderStatus @default(DRAFT)
+
+  // Finished-goods traceability, recorded at completion — see completeProductionOrder().
+  finishedGoodsBatchNumber String?
+  finishedGoodsLotNumber   String?
+  serialNumberRangeStart   String?
+  serialNumberRangeEnd     String?
+  manufacturingDate        DateTime?
+  expiryDate               DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  materialIssues MaterialIssue[]
+  operations     ProductionOrderOperation[]
+
+  @@index([orgId, status])
+  @@map("production_orders")
+}
+
+/**
+ * One row per routing step, copied onto the production order when a
+ * routing is selected — this is the "generated automatically from the
+ * Routing" list, not something typed by hand each time. Tracks only a
+ * simple per-operation status; no actual/planned time variance or labor
+ * capture (that would need a real time-tracking flow this app doesn't have).
+ */
+model ProductionOrderOperation {
+  id                String          @id @default(cuid())
+  productionOrderId String
+  productionOrder   ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+
+  stepOrder       Int
+  workCenterId    String
+  workCenter      WorkCenter @relation(fields: [workCenterId], references: [id])
+  description     String?
+  standardMinutes Int?
+  status          String     @default("PENDING") // PENDING | IN_PROGRESS | DONE
+
+  actualMinutes   Int?
+  setupMinutes    Int?
+  downtimeMinutes Int?
+  startedAt       DateTime?
+  completedAt     DateTime?
+
+  // A soft gate, not a hard workflow engine: when required, completeOperation()
+  // in lib/manufacturing.ts refuses to mark this DONE unless qualityStatus is
+  // PASS — there's no separate inspection-plan/checklist model behind it.
+  qualityInspectionRequired Boolean @default(false)
+  qualityStatus             String? // PENDING | PASS | FAIL
+  qualityNotes              String?
+
+  createdAt DateTime @default(now())
+
+  @@index([productionOrderId])
+  @@map("production_order_operations")
+}
+
+model MaterialIssue {
+  id                String          @id @default(cuid())
+  productionOrderId String
+  productionOrder   ProductionOrder @relation(fields: [productionOrderId], references: [id], onDelete: Cascade)
+
+  componentProductId String
+  componentProduct   Product @relation("MaterialIssueProduct", fields: [componentProductId], references: [id])
+  qtyIssued          Decimal @db.Decimal(14, 4)
+
+  lotNumber    String?
+  batchNumber  String?
+  serialNumber String?
+  scrapQty     Decimal @default(0) @db.Decimal(14, 4)
+  scrapReason  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([productionOrderId])
+  @@map("material_issues")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7 — Quality & Maintenance
+// ---------------------------------------------------------------------------
+
+enum InspectionType {
+  INCOMING
+  IN_PROCESS
+  FINAL
+}
+
+enum InspectionResult {
+  PENDING
+  PASS
+  FAIL
+}
+
+model InspectionPlan {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name      String
+  appliesTo InspectionType
+  productId String?
+  product   Product?       @relation(fields: [productId], references: [id])
+  criteria  Json? // list of check items, e.g. [{ label, expected }]
+  createdAt DateTime       @default(now())
+
+  inspections Inspection[]
+
+  @@index([orgId])
+  @@map("inspection_plans")
+}
+
+model Inspection {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  planId String?
+  plan   InspectionPlan? @relation(fields: [planId], references: [id])
+
+  type          InspectionType
+  referenceType String // "GoodsReceipt" | "ProductionOrder"
+  referenceId   String
+  result        InspectionResult @default(PENDING)
+
+  inspectedById String
+  inspectedBy   User     @relation(fields: [inspectedById], references: [id])
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  nonConformances NonConformance[]
+
+  @@index([orgId, referenceType, referenceId])
+  @@map("inspections")
+}
+
+enum NcSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum NcStatus {
+  OPEN
+  IN_PROGRESS
+  CLOSED
+}
+
+model NonConformance {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  inspectionId String?
+  inspection   Inspection? @relation(fields: [inspectionId], references: [id])
+  supplierId   String?
+  supplier     Supplier?   @relation(fields: [supplierId], references: [id])
+  productId    String?
+  product      Product?    @relation(fields: [productId], references: [id])
+
+  severity    NcSeverity
+  description String
+  status      NcStatus   @default(OPEN)
+  createdAt   DateTime   @default(now())
+
+  correctiveActions CorrectiveAction[]
+
+  @@index([orgId, status])
+  @@map("non_conformances")
+}
+
+enum CorrectiveActionStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+}
+
+model CorrectiveAction {
+  id               String         @id @default(cuid())
+  nonConformanceId String
+  nonConformance   NonConformance @relation(fields: [nonConformanceId], references: [id], onDelete: Cascade)
+
+  description  String
+  assignedToId String?
+  assignedTo   User?                  @relation(fields: [assignedToId], references: [id])
+  status       CorrectiveActionStatus @default(OPEN)
+  dueDate      DateTime?
+  createdAt    DateTime               @default(now())
+
+  @@index([nonConformanceId])
+  @@map("corrective_actions")
+}
+
+enum EquipmentStatus {
+  OPERATIONAL
+  DOWN // UI label "Out of Service" — kept as DOWN for backward compatibility with existing rows/code
+  MAINTENANCE // UI label "Under Maintenance" — kept as MAINTENANCE for backward compatibility
+  SCHEDULED_MAINTENANCE
+  RETIRED
+}
+
+enum EquipmentCriticality {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model Equipment {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  // Auto-generated (e.g. "EQ-00001") by lib/maintenance.ts's nextAssetNumber()
+  // the same way PO numbers are generated — nullable only so existing rows
+  // pre-dating this field aren't broken by a NOT NULL migration; every new
+  // row and every backfilled existing row gets one.
+  assetNumber  String?
+  name         String
+  category     String?
+  manufacturer String?
+  model        String?
+  serialNumber String?
+  criticality  EquipmentCriticality @default(MEDIUM)
+
+  workCenterId String?
+  workCenter   WorkCenter?     @relation(fields: [workCenterId], references: [id])
+  location     String?
+  status       EquipmentStatus @default(OPERATIONAL)
+
+  purchaseDate     DateTime?
+  installationDate DateTime?
+  warrantyExpiry   DateTime?
+  purchaseCost     Decimal?  @db.Decimal(14, 2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workOrders   MaintenanceWorkOrder[]
+  downtimeLogs DowntimeLog[]
+  sensorReadings SensorReading[]
+  plans        MaintenancePlan[]
+  inspections  EquipmentInspection[]
+  requests     MaintenanceRequest[]
+
+  @@unique([orgId, assetNumber])
+  @@index([orgId])
+  @@map("equipment")
+}
+
+enum MaintenanceType {
+  PM
+  CM
+}
+
+enum MaintenanceStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DRAFT
+  REQUESTED
+  APPROVED
+  WAITING_FOR_PARTS
+  ON_HOLD
+}
+
+enum WorkOrderPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model MaintenanceWorkOrder {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  // Auto-generated (e.g. "WO-00001") the same way — nullable for the same
+  // pre-existing-row reason as Equipment.assetNumber above.
+  workOrderNumber String?
+  title           String?
+
+  equipmentId String
+  equipment   Equipment @relation(fields: [equipmentId], references: [id])
+
+  // Set when this work order was auto-generated by a MaintenancePlan
+  // (Phase 2) rather than created directly.
+  planId String?
+  plan   MaintenancePlan? @relation(fields: [planId], references: [id])
+
+  vendorId   String?
+  vendor     MaintenanceVendor? @relation(fields: [vendorId], references: [id])
+  vendorCost Decimal?           @db.Decimal(12, 2)
+  otherCost  Decimal?           @db.Decimal(12, 2)
+
+  type            MaintenanceType
+  status          MaintenanceStatus @default(SCHEDULED)
+  priority        WorkOrderPriority @default(MEDIUM)
+  description     String?
+  resolutionNotes String? // captured on completion: diagnosis / actions taken / findings
+
+  requestedAt           DateTime?
+  scheduledAt           DateTime? // scheduled START — name kept for backward compatibility
+  scheduledCompletionAt DateTime?
+  estimatedHours        Float?
+  actualHours           Float?
+  startedAt             DateTime?
+  completedAt           DateTime?
+  // PM recurrence: every N days, a fresh SCHEDULED work order should be
+  // created once this one completes. Extension point: a future IoT feed
+  // (vibration/temperature sensors on `equipment`) could trigger CM work
+  // orders automatically or dynamically shorten this interval instead of a
+  // fixed schedule — not built here, no fake sensor integration.
+  recurrenceDays        Int?
+
+  technicianId String?
+  technician   User?   @relation(fields: [technicianId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  partsUsed         SparePartUsage[]
+  tasks             WorkOrderTask[]
+  laborEntries      LaborEntry[]
+  sourceInspections EquipmentInspection[]
+  sourceRequest     MaintenanceRequest?
+
+  @@unique([orgId, workOrderNumber])
+  @@index([orgId, status])
+  @@index([orgId, priority])
+  @@index([orgId, createdAt])
+  @@map("maintenance_work_orders")
+}
+
+model SparePartUsage {
+  id          String               @id @default(cuid())
+  workOrderId String
+  workOrder   MaintenanceWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  qtyUsed   Decimal  @db.Decimal(14, 4)
+  createdAt DateTime @default(now())
+
+  @@index([workOrderId])
+  @@map("spare_part_usages")
+}
+
+model DowntimeLog {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  equipmentId String
+  equipment   Equipment @relation(fields: [equipmentId], references: [id])
+
+  startedAt DateTime
+  endedAt   DateTime?
+  reason    String?
+  createdAt DateTime  @default(now())
+
+  @@index([orgId, equipmentId])
+  @@map("downtime_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 8 — Finance
+// ---------------------------------------------------------------------------
+
+model Budget {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  categoryId String
+  category   ProductCategory @relation(fields: [categoryId], references: [id])
+  period     String // "YYYY-MM"
+  amount     Decimal         @db.Decimal(14, 2)
+  createdAt  DateTime        @default(now())
+
+  @@unique([orgId, categoryId, period])
+  @@index([orgId, period])
+  @@map("budgets")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 9 — Usage-Based Billing
+// ---------------------------------------------------------------------------
+
+model UsageEvent {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  eventType          String // "po_created" | "shipment_created"
+  entityId           String
+  stripeMeterEventId String? // set once successfully reported to Stripe; null if Stripe isn't configured
+  createdAt          DateTime @default(now())
+
+  @@index([orgId, eventType, createdAt])
+  @@map("usage_events")
+}
+
+// Records every AI-generated suggestion (advisor summary, replenishment
+// rationale, quote extraction, maintenance guidance, or a proposed chat
+// action) and, where applicable, whether a human accepted it — the AI never
+// writes tenant data directly, so this is the audit trail for what it
+// recommended and what a person actually chose to do with it.
+model AiSuggestionLog {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  userId     String?
+  type       String // "advisor_summary" | "replenishment_rationale" | "quote_extraction" | "quote_recommendation" | "maintenance_guidance" | "proposed_action"
+  entityType String?
+  entityId   String?
+  input      Json?
+  output     Json?
+  accepted   Boolean?
+  createdAt  DateTime @default(now())
+
+  @@index([orgId, type, createdAt])
+  @@map("ai_suggestion_logs")
+}
+
+// ---------------------------------------------------------------------------
+// CMMS Expansion — Phase 2 (Planning), Phase 3 (Operations), Phase 4 (Cost)
+// ---------------------------------------------------------------------------
+
+enum PmFrequencyType {
+  TIME
+  USAGE
+}
+
+/**
+ * A recurring preventive-maintenance plan. Time-based plans (frequencyDays)
+ * are the only kind this app can actually auto-schedule — usage-based plans
+ * (frequencyUsage, e.g. "every 500 operating hours") are recorded for real,
+ * but nothing in this app currently ingests a meter/usage reading to compare
+ * against, so a usage-based plan's nextDueAt is set manually rather than
+ * computed; no fake meter/IoT feed is simulated here.
+ */
+model MaintenancePlan {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name        String
+  equipmentId String
+  equipment   Equipment @relation(fields: [equipmentId], references: [id])
+
+  taskDescription   String?
+  checklistTemplate Json? // [{ description: string }] — copied onto each generated work order's tasks
+
+  frequencyType  PmFrequencyType @default(TIME)
+  frequencyDays  Int?
+  frequencyUsage Int?
+  usageUnit      String? // e.g. "hours", "km", "cycles" — label only, paired with frequencyUsage
+
+  priority       WorkOrderPriority @default(MEDIUM)
+  technicianId   String?
+  technician     User?             @relation(fields: [technicianId], references: [id])
+  estimatedHours Float?
+
+  active          Boolean   @default(true)
+  lastGeneratedAt DateTime?
+  nextDueAt       DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workOrders MaintenanceWorkOrder[]
+
+  @@index([orgId, active])
+  @@map("maintenance_plans")
+}
+
+model TechnicianProfile {
+  id     String       @id @default(cuid())
+  orgId  String
+  org    Organization @relation(fields: [orgId], references: [id])
+  userId String       @unique
+  user   User         @relation(fields: [userId], references: [id])
+
+  employeeId     String?
+  skills         String[]
+  certifications String[]
+  phone          String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  teamMemberships MaintenanceTeamMember[]
+
+  @@index([orgId])
+  @@map("technician_profiles")
+}
+
+model MaintenanceTeam {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name           String
+  specialization String?
+  leaderId       String?
+  leader         User?   @relation(fields: [leaderId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  members MaintenanceTeamMember[]
+
+  @@unique([orgId, name])
+  @@index([orgId])
+  @@map("maintenance_teams")
+}
+
+model MaintenanceTeamMember {
+  id           String            @id @default(cuid())
+  teamId       String
+  team         MaintenanceTeam   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  technicianId String
+  technician   TechnicianProfile @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, technicianId])
+  @@map("maintenance_team_members")
+}
+
+enum MaintenanceRequestStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CONVERTED
+}
+
+model MaintenanceRequest {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  title       String
+  equipmentId String?
+  equipment   Equipment?        @relation(fields: [equipmentId], references: [id])
+  description String
+  priority    WorkOrderPriority @default(MEDIUM)
+  location    String?
+  photoUrl    String?
+
+  requesterId String
+  requester   User   @relation("MaintenanceRequestRequester", fields: [requesterId], references: [id])
+
+  status       MaintenanceRequestStatus @default(SUBMITTED)
+  reviewNotes  String?
+  reviewedById String?
+  reviewedBy   User?                    @relation("MaintenanceRequestReviewer", fields: [reviewedById], references: [id])
+
+  convertedWorkOrderId String?               @unique
+  convertedWorkOrder   MaintenanceWorkOrder? @relation(fields: [convertedWorkOrderId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orgId, status])
+  @@map("maintenance_requests")
+}
+
+model WorkOrderTask {
+  id          String               @id @default(cuid())
+  workOrderId String
+  workOrder   MaintenanceWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  description String
+  completed   Boolean @default(false)
+  notes       String?
+  order       Int     @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workOrderId])
+  @@map("work_order_tasks")
+}
+
+enum EquipmentCondition {
+  EXCELLENT
+  GOOD
+  FAIR
+  POOR
+  CRITICAL
+}
+
+model EquipmentInspection {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  equipmentId String
+  equipment   Equipment @relation(fields: [equipmentId], references: [id])
+
+  inspectedById String
+  inspectedBy   User   @relation(fields: [inspectedById], references: [id])
+
+  condition EquipmentCondition
+  items     Json? // [{ item: string, passed: boolean, notes?: string }]
+  notes     String?
+
+  generatedWorkOrderId String?
+  generatedWorkOrder   MaintenanceWorkOrder? @relation(fields: [generatedWorkOrderId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([orgId, equipmentId])
+  @@map("equipment_inspections")
+}
+
+model LaborEntry {
+  id          String               @id @default(cuid())
+  workOrderId String
+  workOrder   MaintenanceWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  technicianId String
+  technician   User   @relation(fields: [technicianId], references: [id])
+
+  startTime   DateTime
+  endTime     DateTime?
+  hoursWorked Float?
+  hourlyRate  Decimal?  @db.Decimal(10, 2)
+  laborCost   Decimal?  @db.Decimal(12, 2)
+
+  createdAt DateTime @default(now())
+
+  @@index([workOrderId])
+  @@map("labor_entries")
+}
+
+model MaintenanceVendor {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name              String
+  contactPerson     String?
+  phone             String?
+  email             String?
+  serviceCategory   String?
+  specialization    String?
+  contractDetails   String?
+  performanceRating Float? // 0-5
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workOrders MaintenanceWorkOrder[]
+
+  @@unique([orgId, name])
+  @@index([orgId])
+  @@map("maintenance_vendors")
+}
+
+// ---------------------------------------------------------------------------
+// East Africa Control Tower Expansion — Transport Marketplace,
+// Proof of Delivery, manual checkpoint logging
+// ---------------------------------------------------------------------------
+
+enum TransportJobStatus {
+  OPEN
+  QUOTED
+  BOOKED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+/**
+ * A domestic/regional freight job posted for registered carriers to bid on
+ * — distinct from Shipment (an international leg you book directly with an
+ * assigned carrier). Optionally linked to a Shipment when it's the inland
+ * leg of an international movement.
+ */
+model TransportJob {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  jobNumber          String? // auto-generated e.g. "TJ-00001"; nullable for the same pre-existing-row reason as elsewhere
+  cargoDescription   String
+  cargoCategory      String?
+  shipmentType       String? // FTL | LTL | CONTAINER | AIR | RAIL | SEA | COURIER | PROJECT_CARGO
+  weightTonnes       Float?
+  numberOfPackages   Int?
+  dimensions         String?
+  volumeCbm          Float?
+  dangerousGoods     Boolean  @default(false)
+  cargoValue         Decimal? @db.Decimal(14, 2)
+  cargoValueCurrency String?
+
+  originLocation     String
+  originCountry      String?
+  originCity         String?
+  originArea         String?
+  originAddress      String?
+  originContactName  String?
+  originContactPhone String?
+  pickupDate         DateTime?
+  pickupWindow       String?
+
+  destLocation     String
+  destCountry      String?
+  destCity         String?
+  destArea         String?
+  destAddress      String?
+  destContactName  String?
+  destContactPhone String?
+  deliveryDate     DateTime?
+  deliveryWindow   String?
+
+  vehicleType              String?
+  vehicleCapacityTonnes    Float?
+  numberOfVehiclesRequired Int?
+  refrigerationRequired    Boolean @default(false)
+  temperatureRangeC        String?
+  liftGateRequired         Boolean @default(false)
+  craneRequired            Boolean @default(false)
+  specialHandlingRequired  Boolean @default(false)
+  escortRequired           Boolean @default(false)
+  insuranceRequired        Boolean @default(false)
+
+  pricingMode         String   @default("REQUEST_QUOTES") // REQUEST_QUOTES | FIXED_PRICE | NEGOTIABLE
+  currency            String   @default("USD")
+  budgetAmount        Decimal? @db.Decimal(14, 2)
+  priceNegotiable     Boolean  @default(false)
+  specialInstructions String?
+
+  requiredByDate DateTime?
+  status         TransportJobStatus @default(OPEN)
+
+  shipmentId String?
+  shipment   Shipment? @relation(fields: [shipmentId], references: [id])
+
+  bookedCarrierId String?
+  bookedCarrier   Carrier? @relation("BookedTransportJobs", fields: [bookedCarrierId], references: [id])
+
+  createdById String
+  createdBy   User   @relation(fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  quotes          TransportQuote[]
+  publicQuotes    TransportJobPublicQuote[]
+  documents       TransportJobDocument[]
+  proofOfDelivery ProofOfDelivery?
+
+  @@unique([orgId, jobNumber])
+  @@index([orgId, status])
+  @@map("transport_jobs")
+}
+
+/**
+ * A document attached to a transport job posting — private to the posting
+ * org's dashboard (see the Documents & Compliance access model discussed
+ * with the user: exact addresses/contacts and commercial documents only
+ * become visible after a transporter is shortlisted, which today means
+ * "never on the public share page" since there's no transporter identity
+ * system yet — only the org's own dashboard shows these).
+ */
+model TransportJobDocument {
+  id    String       @id @default(cuid())
+  jobId String
+  job   TransportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  type     String
+  fileUrl  String
+  fileName String
+
+  createdAt DateTime @default(now())
+
+  @@index([jobId])
+  @@map("transport_job_documents")
+}
+
+enum PublicQuoteStatus {
+  SUBMITTED
+  ACCEPTED
+  REJECTED
+}
+
+/**
+ * A quote submitted through the PUBLIC shareable job link by a transporter
+ * who is not (yet) a registered Carrier in this org — deliberately separate
+ * from TransportQuote (which requires an existing, authenticated
+ * carrier-portal account). Submitted with no login: self-reported company
+ * info only, nothing verified. Accepting one can optionally create a real
+ * Carrier record from it (see acceptPublicTransportQuote in lib/transport.ts).
+ */
+model TransportJobPublicQuote {
+  id    String       @id @default(cuid())
+  jobId String
+  job   TransportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  companyName  String
+  contactName  String?
+  contactPhone String?
+  contactEmail String?
+  vehicleType  String?
+  price        Decimal           @db.Decimal(14, 2)
+  currency     String            @default("USD")
+  etaDays      Int?
+  notes        String?
+  status       PublicQuoteStatus @default(SUBMITTED)
+
+  createdAt DateTime @default(now())
+
+  @@index([jobId])
+  @@map("transport_job_public_quotes")
+}
+
+enum TransportQuoteStatus {
+  SUBMITTED
+  ACCEPTED
+  REJECTED
+}
+
+model TransportQuote {
+  id    String       @id @default(cuid())
+  jobId String
+  job   TransportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  carrierId String
+  carrier   Carrier @relation(fields: [carrierId], references: [id])
+
+  price    Decimal              @db.Decimal(14, 2)
+  currency String               @default("USD")
+  etaDays  Int?
+  notes    String?
+  status   TransportQuoteStatus @default(SUBMITTED)
+
+  createdAt DateTime @default(now())
+
+  @@unique([jobId, carrierId])
+  @@index([jobId])
+  @@map("transport_quotes")
+}
+
+/**
+ * Signature is stored inline as a base64 PNG data URL — small enough that
+ * it doesn't need R2/object storage the way a photo does. photoUrl only
+ * populates when R2 is configured (isStorageConfigured()); the rest of POD
+ * capture works regardless.
+ */
+model ProofOfDelivery {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  shipmentId     String?       @unique
+  shipment       Shipment?     @relation(fields: [shipmentId], references: [id])
+  transportJobId String?       @unique
+  transportJob   TransportJob? @relation(fields: [transportJobId], references: [id])
+
+  signatureDataUrl  String
+  signedByName      String?
+  photoUrl          String?
+  gpsLat            Float?
+  gpsLng            Float?
+  quantityDelivered String?
+  damageNotes       String?
+
+  recordedById String
+  recordedBy   User     @relation(fields: [recordedById], references: [id])
+  recordedAt   DateTime @default(now())
+
+  @@index([orgId])
+  @@map("proofs_of_delivery")
+}
+
+/**
+ * Real GPS from the recorder's own browser (Geolocation API) or a manually
+ * entered checkpoint — never simulated. No GPS hardware/device feed exists
+ * in this system; this is the honest substitute (see lib/shipments.ts).
+ */
+model ShipmentCheckpoint {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  lat  Float
+  lng  Float
+  note String?
+
+  // Null when the checkpoint came from a device or another system through the
+  // integration API; `source` then names the API key that sent it.
+  recordedById String?
+  recordedBy   User?    @relation(fields: [recordedById], references: [id])
+  source       String?
+  recordedAt   DateTime @default(now())
+
+  @@index([shipmentId])
+  @@map("shipment_checkpoints")
+}
+
+/**
+ * A placeholder slot for connecting to an external customs/trade system
+ * (e.g. ASYCUDA World, a national Electronic Single Window). No such
+ * connection is implemented — this only stores credentials/config for when
+ * a real integration is built, and `enabled` should stay false until then.
+ * Nothing in this codebase currently reads these fields to make a live call.
+ */
+model IntegrationSettings {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  provider    String // e.g. "ASYCUDA_WORLD" | "UGANDA_SINGLE_WINDOW" | "OTHER"
+  label       String?
+  apiEndpoint String?
+  apiKey      String?
+  enabled     Boolean  @default(false)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([orgId, provider])
+  @@map("integration_settings")
+}
+
+/**
+ * Org-level HS code reference library — lets a cargo line be filled from a
+ * known classification (with its duty/VAT/excise rates and permit
+ * requirements already attached) instead of re-typing them every time.
+ */
+model HsCode {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  code               String
+  description        String
+  dutyRatePercent    Decimal? @db.Decimal(6, 3)
+  vatRatePercent     Decimal? @db.Decimal(6, 3)
+  exciseRatePercent  Decimal? @db.Decimal(6, 3)
+  requiredPermits    String?
+  importRestrictions String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([orgId, code])
+  @@map("hs_codes")
+}
+
+/**
+ * An import/export permit or license — tracked with the same expiry-status
+ * pattern as CarrierDocument (see lib/document-status.ts). Optionally linked
+ * to the product it covers and/or a specific shipment it was used for.
+ */
+model TradePermit {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  type             String // IMPORT_PERMIT | EXPORT_PERMIT | PHYTOSANITARY_CERTIFICATE | INSPECTION_PERMIT | OTHER
+  permitNumber     String?
+  issuingAuthority String?
+  issueDate        DateTime?
+  expiryDate       DateTime?
+  fileUrl          String?
+  fileName         String?
+  notes            String?
+
+  productId  String?
+  product    Product?  @relation(fields: [productId], references: [id])
+  shipmentId String?
+  shipment   Shipment? @relation(fields: [shipmentId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orgId])
+  @@map("trade_permits")
+}
+
+/**
+ * A discrete port/border movement event for a shipment (arrival, gate
+ * in/out, inspection bay, exit) — distinct from the general
+ * ShipmentMilestone timeline because these are specifically port/terminal
+ * operations with their own reference numbers (gate pass, berth, etc.).
+ */
+model PortOperationEvent {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  eventType       String // ARRIVAL | BERTHING | GATE_IN | GATE_OUT | INSPECTION_BAY | CUSTOMS_HOLD | EXIT
+  location        String?
+  referenceNumber String?
+  notes           String?
+
+  recordedById String
+  recordedBy   User     @relation(fields: [recordedById], references: [id])
+  recordedAt   DateTime @default(now())
+
+  @@index([shipmentId])
+  @@map("port_operation_events")
+}
+
+// ---------------------------------------------------------------------------
+// Customs Declarations — a first-class, print-accurate customs entry
+// (Import/Export/Transit), distinct from the lighter shipment.customsStatus
+// compliance tracking above. See lib/customs-declarations.ts,
+// lib/customs-tax.ts, lib/customs-validation.ts and
+// lib/customs-entry-document.tsx. Status values live in
+// lib/validations/customs.ts (CUSTOMS_DECLARATION_STATUSES), not a Prisma
+// enum, matching the Shipment.customsStatus convention elsewhere in this file.
+// ---------------------------------------------------------------------------
+
+enum CustomsDeclarationType {
+  IMPORT
+  EXPORT
+  TRANSIT
+}
+
+/**
+ * A generated customs declaration/import-export entry. Modeled as an
+ * append-only-after-submission entity: editing a DRAFT/DOCUMENTS_ATTACHED/
+ * VALIDATED row updates it in place, but editing anything at SUBMITTED or
+ * later creates a NEW row (see version/isCurrentVersion/previousVersionId/
+ * rootDeclarationId below) rather than mutating the submitted original — a
+ * legal declaration is a statement frozen at filing time. List/KPI queries
+ * must always filter isCurrentVersion: true or amended declarations get
+ * double-counted.
+ * Party fields are deliberately a snapshot (free-text columns) even where an
+ * optional FK also exists (exporterSupplierId, declarantAgentId) — the
+ * declared party details are frozen at declaration time, not a live join to
+ * a mutable Supplier/Carrier row that could change after filing.
+ * The "Authority" field group (authorityReferenceNumber/Source,
+ * authorityResponseAt, officialUseNotes) is only ever populated from a real
+ * customs-authority integration response (see IntegrationSettings — not yet
+ * wired) or manually transcribed from received official correspondence.
+ * Never system-generated. Deliberately no officer-name/stamp/seal field
+ * exists — the generated PDF prints a "CUSTOMS OFFICIAL USE — Reserved for
+ * authorized authority" placeholder instead of fabricating one.
+ */
+model CustomsDeclaration {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  // Identity & versioning
+  declarationNumber String // shared across versions of the same logical declaration — see nextDeclarationNumber()
+  version           Int                  @default(1)
+  isCurrentVersion  Boolean              @default(true)
+  previousVersionId String?
+  previousVersion   CustomsDeclaration?  @relation("DeclarationVersions", fields: [previousVersionId], references: [id])
+  nextVersions      CustomsDeclaration[] @relation("DeclarationVersions")
+  rootDeclarationId String? // points at the v1 row of this logical declaration — lets "show all versions" be one indexed query
+  amendmentReason   String?
+  supersededAt      DateTime?
+  verifyToken       String               @unique @default(cuid()) // public "scan to verify" token — see the public verify route, mirrors RFQSupplierInvite.publicToken
+
+  // Classification, workflow, hold
+  declarationType  CustomsDeclarationType
+  declarationModel String? // free text, e.g. "IM4", "EX1" — not a fixed enum, country-specific form naming
+  status           String                 @default("DRAFT") // see CUSTOMS_DECLARATION_STATUSES in lib/validations/customs.ts
+  onHold           Boolean                @default(false) // orthogonal to status — a hold can happen at any stage and must resume where it was
+  holdReason       String?
+  heldAt           DateTime?
+  holdReleasedAt   DateTime?
+
+  // Offices & route — all free text, never hardcoded per-country enums, so the system stays country-configurable
+  officeOfDestination       String?
+  officeOfDestinationCode   String?
+  officeOfEntry             String?
+  borderCrossing            String?
+  portOfLoading             String?
+  portOfDischarge           String?
+  placeOfLoading            String?
+  placeOfUnloading          String?
+  countryOfExport           String?
+  countryOfOrigin           String?
+  countryOfDestination      String?
+  customsProcedureCode      String?
+  previousDocumentReference String?
+
+  // Exporter — optional FK snapshot-prefilled from Supplier, stored independently
+  exporterSupplierId String?
+  exporterSupplier   Supplier? @relation("DeclarationExporter", fields: [exporterSupplierId], references: [id])
+  exporterName       String?
+  exporterAddress    String?
+  exporterCity       String?
+  exporterCountry    String?
+  exporterTaxId      String?
+  exporterContact    String?
+
+  // Consignee — free text only, no FK (no formal Customer entity exists in this app, same as Shipment.customerName)
+  consigneeName    String?
+  consigneeAddress String?
+  consigneeCity    String?
+  consigneeCountry String?
+  consigneeTaxId   String?
+  consigneeContact String?
+
+  // Declarant / customs agent — optional FK to Carrier (carrierType CUSTOMS_AGENT in the picker), self-representation supported via null declarantAgentId
+  declarantAgentId            String?
+  declarantAgent              Carrier?  @relation("DeclarationDeclarantAgent", fields: [declarantAgentId], references: [id])
+  declarantName               String?
+  declarantAddress            String?
+  declarantTaxId              String?
+  declarantRepresentationType String? // SELF | DIRECT | INDIRECT
+  declarantLicenseNumber      String?
+  declarationPlace            String?
+  declarationDate             DateTime?
+
+  // Transport — every field present, UI shows only what's relevant to modeOfTransport
+  modeOfTransport       String? // sea | air | road | rail
+  inlandModeOfTransport String?
+  vehicleRegistration   String?
+  trailerNumber         String?
+  driverName            String?
+  driverIdNumber        String?
+  transportNationality  String?
+  vesselName            String?
+  voyageNumber          String?
+  flightNumber          String?
+  masterBlNumber        String?
+  houseBlNumber         String?
+  airWaybillNumber      String?
+  cmrNumber             String?
+  containerNumbers      String?
+  sealNumbers           String?
+  transporterCarrierId  String?
+  transporterCarrier    Carrier? @relation("DeclarationTransporterCarrier", fields: [transporterCarrierId], references: [id])
+
+  // Commercial & valuation
+  incoterm            String?
+  incotermLocation    String?
+  natureOfTransaction String?
+  invoiceNumber       String?
+  invoiceDate         DateTime?
+  invoiceCurrency     String?
+  invoiceAmount       Decimal?  @db.Decimal(14, 2)
+  declarationCurrency String?
+  exchangeRate        Decimal?  @db.Decimal(14, 6)
+  freightAmount       Decimal?  @db.Decimal(14, 2)
+  insuranceAmount     Decimal?  @db.Decimal(14, 2)
+  otherChargesAmount  Decimal?  @db.Decimal(14, 2)
+  apportionmentBasis  String    @default("VALUE") // VALUE | WEIGHT — how freight/insurance/other charges are spread across lines
+
+  // Package/weight rollups (derived from lines at save time, kept denormalized for the PDF header box)
+  totalPackages          Int?
+  totalGrossWeightKg     Decimal? @db.Decimal(14, 3)
+  totalNetWeightKg       Decimal? @db.Decimal(14, 3)
+  totalItems             Int?
+  marksAndNumbersSummary String?
+
+  // Assessment — frozen at the moment of assessment via assess()
+  totalCustomsValue     Decimal?  @db.Decimal(14, 2)
+  totalStatisticalValue Decimal?  @db.Decimal(14, 2)
+  totalDuty             Decimal?  @db.Decimal(14, 2)
+  totalVat              Decimal?  @db.Decimal(14, 2)
+  totalExcise           Decimal?  @db.Decimal(14, 2)
+  totalOtherLevies      Decimal?  @db.Decimal(14, 2)
+  totalTaxes            Decimal?  @db.Decimal(14, 2)
+  totalPayable          Decimal?  @db.Decimal(14, 2)
+  assessmentSnapshot    Json? // frozen {taxTableRows, totals, meta} — see resolveTaxTable() in lib/customs-tax.ts; once set, every renderer must use this verbatim instead of recomputing live
+  assessedAt            DateTime?
+  assessedById          String?
+  assessedBy            User?     @relation("DeclarationAssessedBy", fields: [assessedById], references: [id])
+  internalAssessmentRef String?
+
+  // Payment / accounting
+  paymentMode        String?
+  bankName           String?
+  paymentReference   String?
+  assessmentNumber   String?
+  receiptNumber      String?
+  guarantee          String?
+  guaranteeReference String?
+  totalFees          Decimal?  @db.Decimal(14, 2)
+  paymentStatus      String    @default("UNASSESSED") // UNASSESSED | ASSESSED | AWAITING_PAYMENT | PARTIALLY_PAID | PAID | HELD | RELEASED
+  paidAmount         Decimal?  @db.Decimal(14, 2)
+  paidAt             DateTime?
+  paidById           String?
+  paidBy             User?     @relation("DeclarationPaidBy", fields: [paidById], references: [id])
+
+  // Authority (never fabricated — see model doc comment)
+  authorityReferenceNumber String?
+  authorityReferenceSource String?
+  authorityResponseAt      DateTime?
+  officialUseNotes         String?
+
+  // Workflow audit timestamps
+  submittedAt     DateTime?
+  submittedById   String?
+  submittedBy     User?     @relation("DeclarationSubmittedBy", fields: [submittedById], references: [id])
+  validatedAt     DateTime?
+  validatedById   String?
+  validatedBy     User?     @relation("DeclarationValidatedBy", fields: [validatedById], references: [id])
+  reviewStartedAt DateTime?
+  releasedAt      DateTime?
+  clearedAt       DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?
+
+  createdById String?
+  createdBy   User?    @relation("DeclarationCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Links
+  shipmentId String?
+  shipment   Shipment? @relation(fields: [shipmentId], references: [id])
+  poId       String?
+  notes      String?
+
+  lines     CustomsDeclarationLine[]
+  documents CustomsDeclarationDocument[]
+
+  @@unique([orgId, declarationNumber, version])
+  @@index([orgId, status])
+  @@index([orgId, declarationType])
+  @@index([orgId, isCurrentVersion])
+  @@index([shipmentId])
+  @@index([rootDeclarationId])
+  @@map("customs_declarations")
+}
+
+/**
+ * A goods item on a CustomsDeclaration — mirrors and extends
+ * ShipmentCargoLine's HS/duty/VAT/excise/weight schema with the additional
+ * fields the reference declaration form requires (marks & numbers, container
+ * number, supplementary units, per-item valuation, computed tax amounts).
+ * No own orgId — always reached through the tenant-scoped parent
+ * CustomsDeclaration (db.customsDeclaration.findUnique({include:{lines:true}})),
+ * never as a standalone db.customsDeclarationLine.findMany(...) call.
+ */
+model CustomsDeclarationLine {
+  id            String             @id @default(cuid())
+  declarationId String
+  declaration   CustomsDeclaration @relation(fields: [declarationId], references: [id], onDelete: Cascade)
+
+  itemNumber Int
+
+  productId           String?
+  product             Product? @relation(fields: [productId], references: [id])
+  poLineId            String?
+  poLine              POLine?  @relation(fields: [poLineId], references: [id])
+  shipmentCargoLineId String? // provenance — which cargo line this was prefilled from, if any
+
+  description       String
+  marksAndNumbers   String?
+  packageType       String?
+  numberOfPackages  Int?
+  containerNumber   String?
+  hsCode            String?
+  hsDescription     String?
+  countryOfOrigin   String?
+  countryOfExport   String?
+  qty               Decimal  @db.Decimal(14, 4)
+  unit              String   @default("EA")
+  grossWeightKg     Decimal? @db.Decimal(14, 3)
+  netWeightKg       Decimal? @db.Decimal(14, 3)
+  volumeCbm         Decimal? @db.Decimal(14, 3)
+  supplementaryQty  Decimal? @db.Decimal(14, 4)
+  supplementaryUnit String?
+  dangerousGoods    Boolean  @default(false)
+
+  procedureCode         String?
+  preferenceCode        String?
+  quotaCode             String?
+  previousDocumentRef   String?
+  supportingDocumentRef String?
+  permitReference       String?
+  requiredPermits       String?
+  importRestrictions    String?
+  incoterm              String?
+
+  // Valuation
+  invoiceValue          Decimal? @db.Decimal(14, 2)
+  invoiceCurrency       String?
+  exchangeRate          Decimal? @db.Decimal(14, 6)
+  freightAllocated      Decimal? @db.Decimal(14, 2)
+  insuranceAllocated    Decimal? @db.Decimal(14, 2)
+  otherChargesAllocated Decimal? @db.Decimal(14, 2)
+  customsValue          Decimal? @db.Decimal(14, 2)
+  statisticalValue      Decimal? @db.Decimal(14, 2)
+
+  // Rates (mirrors ShipmentCargoLine) + one addition
+  dutyRatePercent      Decimal? @db.Decimal(6, 3)
+  vatRatePercent       Decimal? @db.Decimal(6, 3)
+  exciseRatePercent    Decimal? @db.Decimal(6, 3)
+  otherLevyRatePercent Decimal? @db.Decimal(6, 3)
+  otherLevyLabel       String?
+
+  // Computed tax amounts — written by lib/customs-tax.ts on every save while
+  // in DRAFT (cheap preview), frozen once the parent declaration is assessed
+  dutyAmount      Decimal? @db.Decimal(14, 2)
+  vatAmount       Decimal? @db.Decimal(14, 2)
+  exciseAmount    Decimal? @db.Decimal(14, 2)
+  otherLevyAmount Decimal? @db.Decimal(14, 2)
+  lineTaxTotal    Decimal? @db.Decimal(14, 2)
+
+  createdAt DateTime @default(now())
+
+  @@index([declarationId])
+  @@map("customs_declaration_lines")
+}
+
+/**
+ * A supporting document attached to a CustomsDeclaration — parallel to
+ * CarrierDocument, deliberately NOT a reuse of CustomsDocument (whose
+ * shipmentId is NOT NULL and scoped to shipments, not declarations). No own
+ * orgId — always reached through the tenant-scoped parent declaration.
+ * Deleting a row never deletes the underlying R2 object, since an amended
+ * version may still reference the same uploaded file.
+ */
+model CustomsDeclarationDocument {
+  id            String             @id @default(cuid())
+  declarationId String
+  declaration   CustomsDeclaration @relation(fields: [declarationId], references: [id], onDelete: Cascade)
+
+  type             String // certificate_of_origin | commercial_invoice | packing_list | bill_of_lading | airway_bill | insurance_certificate | import_permit | export_permit | inspection_certificate | phytosanitary_certificate | duty_receipt | assessment_notice | payment_receipt | release_order | authority_response | other
+  fileUrl          String
+  fileName         String
+  documentNumber   String?
+  issuingAuthority String?
+  issueDate        DateTime?
+  expiryDate       DateTime?
+  isMandatory      Boolean   @default(false)
+  notes            String?
+  uploadedById     String?
+  createdAt        DateTime  @default(now())
+
+  @@index([declarationId])
+  @@map("customs_declaration_documents")
+}
+
+// ---------------------------------------------------------------------------
+// Trading Community — cross-tenant B2B discovery and trade (core foundation)
+// ---------------------------------------------------------------------------
+
+enum VerificationStatus {
+  PENDING
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
+  SUSPENDED
+}
+
+/**
+ * An organization's public-facing trading identity. 1:1 with Organization.
+ * Being entitled to the tradingCommunity module never by itself exposes
+ * anything — isPublished is the explicit per-company opt-in gate, off by
+ * default. Trade-performance numbers (on-time %, completed trades, response
+ * rate) are computed live from real Trade rows at read time, never stored
+ * here — same never-fabricate discipline as the rest of the app.
+ */
+model TradingProfile {
+  id    String       @id @default(cuid())
+  orgId String       @unique
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  displayName       String
+  tagline           String?
+  companyType       String // manufacturer | supplier | distributor | buyer | logistics | customs | service
+  countriesServed   String[]
+  tradeCapabilities String[]
+  certifications    String[]
+  yearsInBusiness   Int?
+
+  verificationStatus VerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+
+  isPublished Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([verificationStatus])
+  @@index([isPublished])
+  @@map("trading_profiles")
+}
+
+/**
+ * A tenant's own Product published for cross-tenant discovery. References
+ * the Product by id rather than copying its data — the listing is a
+ * visibility + pricing wrapper, not a duplicate product master.
+ */
+model MarketplaceListing {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  visibility TradeVisibility @default(PRIVATE)
+
+  priceMin     Decimal? @db.Decimal(14, 4)
+  priceMax     Decimal? @db.Decimal(14, 4)
+  currency     String?
+  availableQty Decimal? @db.Decimal(14, 4)
+  imageUrls    String[]
+
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([orgId, productId])
+  @@index([orgId, visibility])
+  @@index([visibility])
+  @@map("marketplace_listings")
+}
+
+enum TradeStatus {
+  RFQ_OPEN
+  NEGOTIATION
+  AWARDED
+  PO_CREATED
+  IN_TRANSIT
+  CUSTOMS
+  DELIVERED
+  COMPLETED
+  CANCELLED
+}
+
+/**
+ * A cross-tenant deal between two real platform organizations. Created the
+ * moment a community-sourced RFQ is awarded, in the same transaction as PO
+ * creation. The rfq/quotation/purchaseOrder/shipment links populate as the
+ * deal actually progresses — never fabricated ahead of the real record
+ * existing. Neither buyer's nor seller's tenantDb() can express "rows where
+ * I'm either side," so access goes through lib/trades.ts's
+ * requireTradeParticipant() instead.
+ */
+model Trade {
+  id       String @id @default(cuid())
+  tradeSeq Int    @unique @default(autoincrement())
+
+  buyerOrgId  String
+  buyerOrg    Organization @relation("TradeBuyer", fields: [buyerOrgId], references: [id])
+  sellerOrgId String
+  sellerOrg   Organization @relation("TradeSeller", fields: [sellerOrgId], references: [id])
+
+  rfqId           String?
+  rfq             RFQ?           @relation(fields: [rfqId], references: [id])
+  quotationId     String?        @unique
+  quotation       Quotation?     @relation(fields: [quotationId], references: [id])
+  purchaseOrderId String?        @unique
+  purchaseOrder   PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  shipmentId      String?        @unique
+  shipment        Shipment?      @relation(fields: [shipmentId], references: [id])
+
+  status   TradeStatus @default(RFQ_OPEN)
+  value    Decimal?    @db.Decimal(14, 2)
+  currency String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events   TradeEvent[]
+  messages TradeMessage[]
+
+  @@index([buyerOrgId, status])
+  @@index([sellerOrgId, status])
+  @@map("trades")
+}
+
+/**
+ * Append-only cross-tenant activity log for a Trade — the AuditLog
+ * equivalent for a Trade, since plain AuditLog is hard-scoped to one org
+ * and can't represent an event both sides need to see.
+ */
+model TradeEvent {
+  id      String @id @default(cuid())
+  tradeId String
+  trade   Trade  @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  actorOrgId  String
+  actorOrg    Organization @relation(fields: [actorOrgId], references: [id])
+  actorUserId String?
+
+  type    String
+  payload Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([tradeId, createdAt])
+  @@map("trade_events")
+}
+
+/**
+ * A message within a single Trade Room — scoped strictly to that trade.
+ */
+model TradeMessage {
+  id      String @id @default(cuid())
+  tradeId String
+  trade   Trade  @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+
+  senderOrgId  String
+  senderOrg    Organization @relation(fields: [senderOrgId], references: [id])
+  senderUserId String
+  senderUser   User         @relation(fields: [senderUserId], references: [id])
+
+  body String
+
+  createdAt DateTime @default(now())
+
+  @@index([tradeId, createdAt])
+  @@map("trade_messages")
+}
+
+// ---------------------------------------------------------------------------
+// SupplyX AI — Phase 1 foundation (provider abstraction, orchestrator,
+// persisted conversations). See lib/ai/orchestrator.ts.
+// ---------------------------------------------------------------------------
+
+model AIConversation {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  title String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages AIMessage[]
+
+  @@index([orgId, userId, updatedAt])
+  @@map("ai_conversations")
+}
+
+/**
+ * No orgId of its own — always reached nested under a tenant-scoped
+ * AIConversation, same convention as SupplierContact/CustomsDeclarationLine
+ * documented in lib/tenant-db.ts. `content` stores the full UIMessage parts
+ * array (text, tool calls, tool results) so a conversation can be fed
+ * straight back into convertToModelMessages() when resumed.
+ */
+model AIMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  role    String // "user" | "assistant"
+  content Json
+
+  createdAt DateTime @default(now())
+
+  @@index([conversationId, createdAt])
+  @@map("ai_messages")
+}
+
+/**
+ * A chunk of extracted text from a Document, with its embedding vector for
+ * semantic search — the storage layer for SupplyX AI's Knowledge Engine
+ * (see lib/ai/knowledge.ts). Unlike AIMessage, orgId is denormalized onto
+ * this row directly rather than reached only through a join: a raw
+ * $queryRaw cosine-similarity search needs to filter by orgId in the same
+ * query as the vector distance operator, and Prisma's query builder can't
+ * express the pgvector `<=>` operator at all, so this table is always
+ * queried via raw SQL, never through tenantDb()'s automatic scoping.
+ */
+model DocumentChunk {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  chunkIndex Int
+  content    String
+
+  // pgvector column (voyage-3-lite, 512 dimensions) — Prisma has no native
+  // vector scalar type, so both writing and querying this column use raw
+  // SQL. See lib/ai/embeddings.ts and lib/ai/knowledge.ts.
+  embedding Unsupported("vector(512)")?
+
+  createdAt DateTime @default(now())
+
+  @@index([orgId, documentId])
+  @@map("document_chunks")
+}
+
+// ---------------------------------------------------------------------------
+// SupplyX AI Agent Workforce — see lib/ai/agent-registry.ts and
+// lib/ai/agent-runtime.ts. Agents are code-defined (the registry); these
+// tables hold each org's activation settings, the work they're assigned, a
+// step-level trail of every tool call, the reports they produce, the
+// actions they request (which only a human can approve), and their memory.
+// ---------------------------------------------------------------------------
+
+model AgentSetting {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  agentKey String
+  enabled  Boolean @default(true)
+
+  updatedAt DateTime @updatedAt
+
+  @@unique([orgId, agentKey])
+  @@map("agent_settings")
+}
+
+enum AgentAssignmentStatus {
+  QUEUED
+  RUNNING
+  AWAITING_APPROVAL
+  COMPLETED
+  FAILED
+}
+
+model AgentAssignment {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  agentKey         String // lead agent
+  collaboratorKeys String[] // agents the lead may consult via consultAgent
+  reportType       String // see AGENT_REPORT_TYPES in lib/ai/agent-registry.ts
+
+  title       String
+  objective   String
+  constraints String?
+
+  status      AgentAssignmentStatus @default(QUEUED)
+  error       String?
+  summary     String?
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  createdById String
+  createdBy   User   @relation("AgentAssignmentCreatedBy", fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  steps                AgentRunStep[]
+  report               AgentReport?
+  actionRequests       AgentActionRequest[]
+  supplierIntelligence SupplierIntelligenceRecord[]
+
+  @@index([orgId, status])
+  @@index([orgId, agentKey, createdAt])
+  @@map("agent_assignments")
+}
+
+/**
+ * No orgId of its own — always reached nested under a tenant-scoped AgentAssignment (same convention as AIMessage).
+ */
+model AgentRunStep {
+  id           String          @id @default(cuid())
+  assignmentId String
+  assignment   AgentAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  stepIndex Int
+  agentKey  String // which agent produced this step — differs from the assignment's lead when it was a consultAgent sub-run
+  kind      String // "tool_call" | "text" | "error"
+  toolName  String?
+  input     Json?
+  output    Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([assignmentId, stepIndex])
+  @@map("agent_run_steps")
+}
+
+model AgentReport {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  assignmentId String          @unique
+  assignment   AgentAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  agentKey   String
+  reportType String
+  title      String
+  content    Json // shape: AgentReportContent in lib/ai/agent-report.ts
+
+  createdAt DateTime @default(now())
+
+  @@index([orgId, createdAt])
+  @@map("agent_reports")
+}
+
+enum AgentActionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXECUTED
+  FAILED
+}
+
+model AgentActionRequest {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  assignmentId String?
+  assignment   AgentAssignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+
+  agentKey   String
+  actionType String // see AGENT_ACTION_TYPES in lib/ai/agent-actions.ts
+  title      String
+  rationale  String?
+  payload    Json
+
+  status          AgentActionStatus @default(PENDING)
+  requestedById   String? // the human who created the assignment the agent was working on
+  decidedById     String?
+  decidedBy       User?             @relation("AgentActionDecidedBy", fields: [decidedById], references: [id])
+  decidedAt       DateTime?
+  decisionNote    String?
+  executionResult Json?
+  executionError  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([orgId, status])
+  @@map("agent_action_requests")
+}
+
+enum AgentMemoryKind {
+  CONTEXT // company operating context, entered by a human
+  RULE // a human-approved standing rule/preference
+  LESSON // an agent's own conclusion from a completed assignment — never treated as fact
+  DECISION // a recorded sourcing/procurement decision
+}
+
+model AgentMemory {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  agentKey           String? // null = shared across every agent in this org
+  kind               AgentMemoryKind
+  content            String
+  isVerified         Boolean         @default(false) // true only when a human wrote or confirmed it
+  sourceAssignmentId String?
+  createdById        String?
+
+  createdAt DateTime @default(now())
+
+  @@index([orgId, agentKey])
+  @@map("agent_memories")
+}
+
+enum SupplierIntelType {
+  MANUFACTURER
+  DISTRIBUTOR
+  WHOLESALER
+  SERVICE_PROVIDER
+  UNKNOWN
+}
+
+enum SupplierIntelVerification {
+  UNVERIFIED // found by an agent from cited public sources — not independently confirmed
+  VERIFIED // confirmed by a human in this org
+  REJECTED // a human ruled it out (wrong, defunct, not a fit)
+}
+
+/**
+ * A supplier an agent DISCOVERED externally — deliberately separate from the
+ * org's own private Supplier table so unverified research never mixes with
+ * real trading-partner records. Converting one into a real Supplier is an
+ * explicit human action (convertedSupplierId records the link).
+ */
+model SupplierIntelligenceRecord {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  assignmentId String?
+  assignment   AgentAssignment? @relation(fields: [assignmentId], references: [id], onDelete: SetNull)
+
+  name         String
+  supplierType SupplierIntelType @default(UNKNOWN)
+  country      String
+  city         String?
+  address      String?
+  website      String?
+  email        String?
+  phone        String?
+
+  productCategories  String[]
+  capabilities       String?
+  certifications     String[] // as stated by the cited sources — not verified certificates
+  indicativePrice    String? // only when a cited source states one
+  moq                String?
+  leadTime           String?
+  productionCapacity String?
+
+  latitude          Float?
+  longitude         Float?
+  locationPrecision String @default("country") // "address" (geocoded) | "city" | "country" (centroid — approximate)
+
+  sourceUrls         String[]
+  missingInformation String[]
+  riskNotes          String?
+  investigatedAt     DateTime @default(now())
+
+  verificationStatus SupplierIntelVerification @default(UNVERIFIED)
+  verifiedById       String?
+  verifiedBy         User?                     @relation("SupplierIntelVerifiedBy", fields: [verifiedById], references: [id])
+  verifiedAt         DateTime?
+
+  convertedSupplierId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([orgId, name, country])
+  @@index([orgId, verificationStatus])
+  @@index([orgId, country])
+  @@map("supplier_intelligence_records")
+}
+
+// ---------------------------------------------------------------------------
+// Sustainable Supply Chain Data Capture
+// ---------------------------------------------------------------------------
+//
+// Two capture paths, one field shape (kept deliberately parallel across both
+// models below so a shared lib/validations/sustainability.ts schema can
+// validate either), per the buyer's two kinds of "supplier":
+//
+//  1. OrganizationSustainabilityProfile — a real, logged-in platform
+//     organization's OWN self-maintained ESG data, filled in from its own
+//     dashboard. One org has one real set of sustainability practices
+//     regardless of how many buyers it supplies, so this lives on the
+//     Organization, not per buyer relationship. A buyer only sees it once
+//     isPublished is true — being linked as someone's supplier never by
+//     itself exposes this data (same discipline as TradingProfile).
+//
+//  2. SupplierSustainabilityRequest — for a PRIVATE (non-platform) Supplier
+//     record with no login. The buyer sends a public-token questionnaire
+//     link (the exact pattern RFQSupplierInvite already uses for public
+//     quote submission — see lib/rfqs.ts), the supplier fills it in with no
+//     account, and the response belongs to the requesting buyer (there's no
+//     real Organization to attach it to instead). Append-only: re-sending a
+//     request creates a new row rather than overwriting history.
+//
+// Every numeric/boolean field is optional — a supplier answers what it
+// can, and an unanswered field must never be silently treated as "0" or
+// "no" in any UI or calculation built on top of this.
+
+enum SustainabilityVerificationStatus {
+  SELF_DECLARED
+  THIRD_PARTY_VERIFIED
+}
+
+enum SustainabilityRequestStatus {
+  SENT
+  SUBMITTED
+}
+
+model OrganizationSustainabilityProfile {
+  id    String       @id @default(cuid())
+  orgId String       @unique
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  // Environmental
+  renewableEnergyPercent      Decimal? @db.Decimal(5, 2)
+  energyConsumptionKwh        Decimal? @db.Decimal(14, 2)
+  waterConsumptionM3          Decimal? @db.Decimal(14, 2)
+  wasteGeneratedTonnes        Decimal? @db.Decimal(14, 2)
+  wasteRecycledPercent        Decimal? @db.Decimal(5, 2)
+  hazardousWasteTonnes        Decimal? @db.Decimal(14, 2)
+  environmentalCertifications String[]
+  environmentalNotes          String?
+
+  // Social
+  hasHumanRightsPolicy      Boolean  @default(false)
+  hasHealthSafetyPolicy     Boolean  @default(false)
+  workplaceInjuryRatePer100 Decimal? @db.Decimal(6, 2)
+  childLaborPolicyInPlace   Boolean  @default(false)
+  socialCertifications      String[]
+  socialNotes               String?
+
+  // Governance
+  hasAntiCorruptionPolicy  Boolean   @default(false)
+  hasCodeOfConduct         Boolean   @default(false)
+  lastAuditDate            DateTime?
+  auditFindingsSummary     String?
+  governanceCertifications String[]
+  governanceNotes          String?
+
+  // Provenance — every figure above is only as trustworthy as this: who is
+  // vouching for it, and for what period. Never presented to a viewer
+  // without this context (see components/sustainability/*).
+  reportingPeriodStart DateTime?
+  reportingPeriodEnd   DateTime?
+  verificationStatus   SustainabilityVerificationStatus @default(SELF_DECLARED)
+  evidenceUrls         String[] // uploaded certificates/audit reports supporting the above
+
+  isPublished Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("organization_sustainability_profiles")
+}
+
+model SupplierSustainabilityRequest {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+
+  // No login for a private supplier — this token is the entire auth model
+  // for the public questionnaire link, same pattern as
+  // RFQSupplierInvite.publicToken.
+  publicToken String                      @unique @default(cuid())
+  status      SustainabilityRequestStatus @default(SENT)
+
+  // Environmental
+  renewableEnergyPercent      Decimal? @db.Decimal(5, 2)
+  energyConsumptionKwh        Decimal? @db.Decimal(14, 2)
+  waterConsumptionM3          Decimal? @db.Decimal(14, 2)
+  wasteGeneratedTonnes        Decimal? @db.Decimal(14, 2)
+  wasteRecycledPercent        Decimal? @db.Decimal(5, 2)
+  hazardousWasteTonnes        Decimal? @db.Decimal(14, 2)
+  environmentalCertifications String[]
+  environmentalNotes          String?
+
+  // Social
+  hasHumanRightsPolicy      Boolean  @default(false)
+  hasHealthSafetyPolicy     Boolean  @default(false)
+  workplaceInjuryRatePer100 Decimal? @db.Decimal(6, 2)
+  childLaborPolicyInPlace   Boolean  @default(false)
+  socialCertifications      String[]
+  socialNotes               String?
+
+  // Governance
+  hasAntiCorruptionPolicy  Boolean   @default(false)
+  hasCodeOfConduct         Boolean   @default(false)
+  lastAuditDate            DateTime?
+  auditFindingsSummary     String?
+  governanceCertifications String[]
+  governanceNotes          String?
+
+  reportingPeriodStart DateTime?
+  reportingPeriodEnd   DateTime?
+  verificationStatus   SustainabilityVerificationStatus @default(SELF_DECLARED)
+  evidenceUrls         String[]
+
+  sentAt      DateTime  @default(now())
+  submittedAt DateTime?
+
+  @@index([orgId, supplierId])
+  @@map("supplier_sustainability_requests")
+}
+
+// ---------------------------------------------------------------------------
+// Integration API (IoT devices, ERPs, any external system) — see
+// lib/integrations/. Session cookies never work on /api/integrations/*; these
+// keys never work anywhere else.
+// ---------------------------------------------------------------------------
+
+/**
+ * A credential for the integration API. Only a SHA-256 hash of the secret is
+ * stored — the full key is shown once, when it is created. `scopes` limits
+ * what the key may do (e.g. "shipments:read", "telemetry:write").
+ */
+model ApiKey {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name    String
+  // First characters of the key, safe to display so a key can be recognised
+  prefix  String
+  keyHash String   @unique
+  scopes  String[]
+
+  createdById String?
+  createdBy   User?     @relation("ApiKeyCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+
+  readings SensorReading[]
+
+  @@index([orgId])
+  @@map("api_keys")
+}
+
+/**
+ * One measurement from a device (temperature, humidity, vibration, fuel,
+ * door-open, GPS …) received through the integration API. Optionally tied to
+ * the equipment, shipment or warehouse the device is attached to.
+ */
+model SensorReading {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  deviceId String
+  metric   String
+  value    Float
+  unit     String?
+
+  equipmentId String?
+  equipment   Equipment? @relation(fields: [equipmentId], references: [id], onDelete: SetNull)
+  shipmentId  String?
+  shipment    Shipment?  @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  warehouseId String?
+  warehouse   Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+
+  lat Float?
+  lng Float?
+
+  // When the device took the measurement, and when this system received it
+  recordedAt DateTime
+  receivedAt DateTime @default(now())
+
+  apiKeyId String?
+  apiKey   ApiKey? @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, deviceId, recordedAt])
+  @@index([orgId, metric, recordedAt])
+  @@index([equipmentId, recordedAt])
+  @@index([shipmentId, recordedAt])
+  @@map("sensor_readings")
+}

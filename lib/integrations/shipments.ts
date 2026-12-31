@@ -1,0 +1,30 @@
+/** The shipment fields the integration API exposes (no costs, duties or customs paperwork). */
+export const SHIPMENT_SELECT = {
+  id: true,
+  referenceNumber: true,
+  status: true,
+  mode: true,
+  priority: true,
+  shipmentType: true,
+  trackingRef: true,
+  bookingReference: true,
+  incoterm: true,
+  originPort: true,
+  originCity: true,
+  originCountry: true,
+  originLat: true,
+  originLng: true,
+  destPort: true,
+  destCity: true,
+  destCountry: true,
+  destLat: true,
+  destLng: true,
+  etd: true,
+  eta: true,
+  poId: true,
+  carrier: { select: { id: true, name: true } },
+  createdAt: true,
+  updatedAt: true,
+} as const
+
+export const SHIPMENT_STATUSES = ["PLANNED", "BOOKED", "PICKUP", "AT_ORIGIN", "IN_TRANSIT", "AT_PORT", "CUSTOMS", "RELEASED", "IN_TRANSIT_INLAND", "DELIVERED"] as const
