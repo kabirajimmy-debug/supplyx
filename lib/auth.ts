@@ -1,10 +1,12 @@
 import { betterAuth } from "better-auth"
 import { emailOTP } from "better-auth/plugins"
+import { genericOAuth } from "better-auth/plugins/generic-oauth"
 import { prismaAdapter } from "better-auth/adapters/prisma"
 import { nextCookies } from "better-auth/next-js"
 import { prisma } from "@/lib/prisma"
 import { sendResetPasswordEmail, sendVerificationEmail } from "@/lib/email"
 import { SYSTEM_ROLE_ORG_ADMIN } from "@/lib/rbac"
+import { OPSVISION_PROVIDER, opsvisionApiUrl, opsvisionConfigured, opsvisionUrl } from "@/lib/opsvision-config"
 
 function slugify(input: string) {
   return (
@@ -74,7 +76,11 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        after: async (user) => {
+        after: async (user, ctx) => {
+          // People who arrive through OPSVision join their OPSVision company's organization
+          // instead (set up by app/sso/opsvision/route.ts), so no personal org for them.
+          if (ctx?.params?.id === OPSVISION_PROVIDER) return
+
           // Organization-per-tenant: every user who signs up outside of an
           // invitation flow becomes the Org Admin of a brand-new org. This
           // runs against the unscoped `prisma` client (not tenantDb) because
@@ -127,6 +133,29 @@ export const auth = betterAuth({
         await sendVerificationEmail(email, otp)
       },
     }),
+    // Sign-in through OPSVision (ops-vision.com), where companies pay for SupplyX. Off until configured.
+    ...(opsvisionConfigured
+      ? [
+          genericOAuth({
+            config: [
+              {
+                providerId: OPSVISION_PROVIDER,
+                name: "OPSVision",
+                // Fixed endpoints, no discovery: a failed discovery fetch would drop the provider.
+                authorizationUrl: `${opsvisionUrl}/api/auth/oauth2/authorize`,
+                tokenUrl: `${opsvisionApiUrl}/api/auth/oauth2/token`,
+                userInfoUrl: `${opsvisionApiUrl}/api/auth/oauth2/userinfo`,
+                authentication: "basic",
+                accountSubject: ({ profile }) => String(profile.sub ?? profile.id ?? ""),
+                clientId: process.env.OPSVISION_CLIENT_ID!,
+                clientSecret: process.env.OPSVISION_CLIENT_SECRET!,
+                scopes: ["openid", "profile", "email", "offline_access"],
+                pkce: true,
+              },
+            ],
+          }),
+        ]
+      : []),
     // nextCookies() must be the last plugin — it patches cookie handling for
     // Next.js server actions/route handlers based on the plugins before it.
     nextCookies(),

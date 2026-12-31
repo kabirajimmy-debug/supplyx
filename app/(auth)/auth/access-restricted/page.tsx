@@ -3,7 +3,7 @@ import { getCurrentSession } from "@/lib/session"
 import { prisma } from "@/lib/prisma"
 import { AuthShell } from "@/components/auth/auth-shell"
 import { LogoutButton } from "@/components/auth/logout-button"
-import { ACCESS_RESTRICTED_MESSAGES, resolveOrgAccessState } from "@/lib/entitlements"
+import { resolveOrgAccessState, restrictedMessage } from "@/lib/entitlements"
 
 export default async function AccessRestrictedPage() {
   const session = await getCurrentSession()
@@ -11,10 +11,9 @@ export default async function AccessRestrictedPage() {
 
   const user = await prisma.user.findUnique({ where: { id: session.user.id }, include: { org: true } })
   if (!user?.org) redirect("/auth/sign-in")
-  if (resolveOrgAccessState(user.org.status) !== "restricted") redirect("/dashboard")
+  if (resolveOrgAccessState(user.org.status, user.org.opsAccessUntil) !== "restricted") redirect("/dashboard")
 
-  const message =
-    ACCESS_RESTRICTED_MESSAGES[user.org.status] ?? "Your organization's access is currently restricted."
+  const message = restrictedMessage(user.org)
 
   return (
     <AuthShell title="Access restricted" subtitle={user.org.name}>

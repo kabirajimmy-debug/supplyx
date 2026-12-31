@@ -23,7 +23,8 @@ export async function emitUsageEvent(orgId: string, eventType: "po_created" | "s
   if (stripe) {
     try {
       const org = await prisma.organization.findUnique({ where: { id: orgId } })
-      if (org?.stripeCustomerId) {
+      // Organizations that pay on OPSVision are never charged through Stripe here.
+      if (org?.stripeCustomerId && !org.opsTenantId) {
         const identifier = randomUUID()
         await stripe.billing.meterEvents.create({
           event_name: METER_EVENT_NAMES[eventType],

@@ -60,6 +60,12 @@ model Organization {
   // { [moduleKeyOrFeatureFlag: string]: boolean }.
   moduleOverrides Json?
 
+  // --- OPSVision (ops-vision.com) sign-in and billing ---
+  // Company id on OPSVision when this organization signs in and pays there (null = billed here).
+  opsTenantId    String?   @unique
+  // Until when OPSVision says SupplyX is paid; access is restricted after it.
+  opsAccessUntil DateTime?
+
   users                 User[]
   roles                 Role[]
   auditLogs             AuditLog[]

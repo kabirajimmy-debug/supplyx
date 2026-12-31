@@ -4,7 +4,7 @@ import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { SYSTEM_ROLE_PERMISSIONS } from "@/lib/rbac"
-import { resolveOrgAccessState, ACCESS_RESTRICTED_MESSAGES } from "@/lib/entitlements"
+import { resolveOrgAccessState, restrictedMessage } from "@/lib/entitlements"
 
 type SessionUser = Awaited<ReturnType<typeof querySessionUser>>
 
@@ -64,13 +64,13 @@ export const resolveDashboardSession = cache(async () => {
   if (user.status !== "active") return { kind: "suspended" as const }
   if (user.carrierId) return { kind: "carrier" as const }
 
-  const accessState = resolveOrgAccessState(user.org.status)
+  const accessState = resolveOrgAccessState(user.org.status, user.org.opsAccessUntil)
   if (accessState === "pending") return { kind: "pending" as const, orgName: user.org.name }
   if (accessState === "restricted") {
     return {
       kind: "restricted" as const,
       orgName: user.org.name,
-      message: ACCESS_RESTRICTED_MESSAGES[user.org.status] ?? "Your organization's access is currently restricted.",
+      message: restrictedMessage(user.org),
     }
   }
 

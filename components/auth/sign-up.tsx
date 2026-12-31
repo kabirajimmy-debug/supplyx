@@ -98,6 +98,16 @@ export function SignUp() {
         </>
       }
     >
+      {process.env.NEXT_PUBLIC_OPSVISION_SSO === "on" && (
+        // Companies that pay for SupplyX on ops-vision.com sign in with their OPSVision account.
+        <a
+          href="/sso/opsvision/start"
+          className="mb-3 flex h-10 w-full items-center justify-center gap-2 rounded-md border border-border bg-background text-sm font-medium hover:bg-muted"
+        >
+          <span aria-hidden className="grid h-4 w-4 place-items-center rounded-sm bg-primary text-[9px] font-bold text-primary-foreground">O</span>
+          Continue with OPSVision
+        </a>
+      )}
       <Button type="button" variant="outline" className="w-full" disabled={isLoading} onClick={handleGoogleSignIn}>
         <Icons.google className="h-4 w-4" />
         <span>Continue with Google</span>

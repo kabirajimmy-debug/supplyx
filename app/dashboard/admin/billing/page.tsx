@@ -7,8 +7,12 @@ import { ErrorBoundary } from "@/components/error-boundary"
 import { TableSkeleton } from "@/components/table-skeleton"
 import { BillingView } from "@/components/billing/billing-view"
 import { Button } from "@/components/ui/button"
+import { resolveDashboardSession } from "@/lib/session"
+import { opsBillingUrl } from "@/lib/opsvision-config"
 
-export default function BillingPage() {
+export default async function BillingPage() {
+  const ctx = await resolveDashboardSession()
+  const ops = ctx.kind === "ok" && ctx.org.opsTenantId ? ctx.org : null
   return (
     <div className="flex flex-1 flex-col">
       <PageHeader
@@ -21,11 +25,21 @@ export default function BillingPage() {
         }
       />
       <div className="p-4 md:p-6">
-        <ErrorBoundary>
-          <Suspense fallback={<TableSkeleton />}>
-            <BillingView />
-          </Suspense>
-        </ErrorBoundary>
+        {ops ? (
+          // Paid on OPSVision: plans, invoices and payments live there.
+          <div className="max-w-2xl space-y-3 rounded-xl border bg-card p-6 text-sm">
+            <h2 className="text-lg font-semibold">Your plan is on OPSVision</h2>
+            <p className="text-muted-foreground">{ops.name} pays for SupplyX through OPSVision. Plans, renewals, invoices and payments are all handled there.</p>
+            {ops.opsAccessUntil && <p>Paid until {ops.opsAccessUntil.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</p>}
+            <a href={opsBillingUrl} className="inline-flex h-9 items-center rounded-md bg-primary px-4 font-medium text-primary-foreground">Open OPSVision billing</a>
+          </div>
+        ) : (
+          <ErrorBoundary>
+            <Suspense fallback={<TableSkeleton />}>
+              <BillingView />
+            </Suspense>
+          </ErrorBoundary>
+        )}
       </div>
     </div>
   )

@@ -94,12 +94,12 @@ export async function requireApiKey(request: NextRequest, scope: ApiScope | null
 
   const apiKey = await prisma.apiKey.findUnique({
     where: { keyHash: hashApiKey(token) },
-    select: { id: true, name: true, orgId: true, scopes: true, revokedAt: true, expiresAt: true, lastUsedAt: true, org: { select: { status: true } } },
+    select: { id: true, name: true, orgId: true, scopes: true, revokedAt: true, expiresAt: true, lastUsedAt: true, org: { select: { status: true, opsAccessUntil: true } } },
   })
   if (!apiKey) throw new IntegrationApiError(401, "invalid_api_key", "This API key is not valid")
   if (apiKey.revokedAt) throw new IntegrationApiError(401, "revoked_api_key", "This API key has been revoked")
   if (apiKey.expiresAt && apiKey.expiresAt.getTime() < Date.now()) throw new IntegrationApiError(401, "expired_api_key", "This API key has expired")
-  if (resolveOrgAccessState(apiKey.org.status) !== "ok") {
+  if (resolveOrgAccessState(apiKey.org.status, apiKey.org.opsAccessUntil) !== "ok") {
     throw new IntegrationApiError(403, "organization_restricted", "This organization's access is currently restricted")
   }
   if (scope && !apiKey.scopes.includes(scope)) {

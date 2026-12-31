@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { ZodError } from "zod"
 import { getCurrentSession, loadSessionUser } from "@/lib/session"
 import { SYSTEM_ROLE_PERMISSIONS } from "@/lib/rbac"
-import { resolveOrgAccessState, ACCESS_RESTRICTED_MESSAGES, hasEntitlement, type OrgWithPlan } from "@/lib/entitlements"
+import { resolveOrgAccessState, restrictedMessage, hasEntitlement, type OrgWithPlan } from "@/lib/entitlements"
 
 export class ApiAuthError extends Error {
   status: number
@@ -32,10 +32,10 @@ export async function requireApiSession() {
   // remember to check.
   if (user.carrierId) throw new ApiAuthError("Not authorized", 403)
 
-  const accessState = resolveOrgAccessState(user.org.status)
+  const accessState = resolveOrgAccessState(user.org.status, user.org.opsAccessUntil)
   if (accessState === "pending") throw new ApiAuthError("Organization registration is pending approval", 403)
   if (accessState === "restricted") {
-    throw new ApiAuthError(ACCESS_RESTRICTED_MESSAGES[user.org.status] ?? "Organization access is restricted", 403)
+    throw new ApiAuthError(restrictedMessage(user.org), 403)
   }
 
   const permissions = user.role

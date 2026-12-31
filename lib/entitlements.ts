@@ -29,11 +29,29 @@ export type OrgAccessState = "pending" | "restricted" | "ok"
 
 const RESTRICTED_STATUSES: OrganizationStatus[] = ["SUSPENDED", "CANCELLED", "EXPIRED"]
 
-/** Whether an org's OrganizationStatus currently allows normal app access at all (independent of per-module entitlements). */
-export function resolveOrgAccessState(status: OrganizationStatus): OrgAccessState {
+/**
+ * Whether an org currently allows normal app access at all (independent of per-module entitlements).
+ * Organizations that pay on OPSVision are also restricted once OPSVision's paid-until date passes.
+ */
+export function resolveOrgAccessState(
+  status: OrganizationStatus,
+  opsAccessUntil?: Date | null,
+  now: Date = new Date(),
+): OrgAccessState {
   if (status === "PENDING") return "pending"
   if (RESTRICTED_STATUSES.includes(status)) return "restricted"
+  if (opsAccessUntil && opsAccessUntil <= now) return "restricted"
   return "ok"
+}
+
+/** The message shown to a restricted org. */
+export function restrictedMessage(org: { status: OrganizationStatus; opsTenantId?: string | null; opsAccessUntil?: Date | null }): string {
+  const status = ACCESS_RESTRICTED_MESSAGES[org.status]
+  if (status) return status
+  if (org.opsTenantId && org.opsAccessUntil && org.opsAccessUntil <= new Date()) {
+    return "Your company's OPSVision plan for SupplyX has ended. Renew it on OPSVision (ops-vision.com/billing), then open SupplyX again from OPSVision."
+  }
+  return "Your organization's access is currently restricted."
 }
 
 export const ACCESS_RESTRICTED_MESSAGES: Partial<Record<OrganizationStatus, string>> = {
