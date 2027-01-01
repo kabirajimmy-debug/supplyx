@@ -26,6 +26,9 @@ export interface CompanyProfile {
   bankSwiftCode: string | null
   bankCountry: string | null
   documentFooter: string | null
+  businessRegNumber: string | null
+  tradeName: string | null
+  invoiceFormat: string | null
 }
 
 export function useCompanyProfile() {

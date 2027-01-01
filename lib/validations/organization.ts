@@ -25,6 +25,9 @@ export const companyProfileSchema = z.object({
   bankSwiftCode: optional,
   bankCountry: optional,
   documentFooter: optional,
+  businessRegNumber: optional,
+  tradeName: optional,
+  invoiceFormat: z.enum(["STANDARD", "URA_EFRIS"]).optional().or(z.literal("")),
 })
 
 export type CompanyProfileInput = z.infer<typeof companyProfileSchema>

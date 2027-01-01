@@ -72,6 +72,18 @@ export const salesInvoiceSchema = z.object({
   customerReference: optionalText,
   shippingCost: z.number().nonnegative().optional(),
   notes: optionalText,
+  servedBy: optionalText,
   lines: z.array(salesLineSchema).min(1, "Add at least one line"),
 })
 export type SalesInvoiceInput = z.infer<typeof salesInvoiceSchema>
+
+/** Fiscal details copied from the tax authority's e-invoice (e.g. URA EFRIS FDN, verification code, QR). */
+export const fiscalDetailsSchema = z.object({
+  fiscalDocumentNumber: z.string().trim().min(1, "Fiscal Document Number is required").max(64),
+  fiscalVerificationCode: z.string().trim().max(64).optional(),
+  fiscalDeviceNumber: z.string().trim().max(64).optional(),
+  fiscalIssuedAt: optionalText,
+  fiscalQrCode: z.string().trim().max(2000).optional(),
+  fiscalMode: z.enum(["Online", "Offline"]).optional(),
+})
+export type FiscalDetailsInput = z.infer<typeof fiscalDetailsSchema>

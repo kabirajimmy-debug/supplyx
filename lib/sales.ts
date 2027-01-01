@@ -106,6 +106,7 @@ export async function salesInvoiceData(
     sellerTaxId: org.taxId,
     buyerTaxId,
     notes: data.notes || null,
+    ...(data.servedBy !== undefined ? { servedBy: data.servedBy || null } : {}),
   }
 }
 

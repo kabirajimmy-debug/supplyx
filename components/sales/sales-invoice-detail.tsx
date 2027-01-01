@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { Download, Pencil, Plus } from "lucide-react"
 
 import { useDeleteCustomerPayment, useRecordCustomerPayment, useSalesInvoice, useSalesInvoiceAction } from "@/hooks/use-sales"
-import type { CompanyProfile } from "@/hooks/use-organization"
+import { useCompanyProfile, type CompanyProfile } from "@/hooks/use-organization"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
@@ -20,12 +20,15 @@ import { apiFetch } from "@/lib/api-client"
 import { buildCommercialPdf } from "@/lib/commercial-documents"
 import { incotermText, salesInvoicePdfDoc } from "@/lib/document-builders"
 import { downloadBlob } from "@/lib/trade-documents"
+import { buildEfrisInvoicePdf, usesEfrisLayout } from "@/lib/efris-invoice"
+import { FiscalDetailsCard } from "@/components/sales/fiscal-details-card"
 
 const TITLES: Record<string, string> = { INVOICE: "Invoice", PROFORMA: "Proforma", CREDIT_NOTE: "Credit note" }
 
 export function SalesInvoiceDetailView({ id }: { id: string }) {
   const { data: inv } = useSalesInvoice(id)
   const action = useSalesInvoiceAction(id)
+  const { data: org } = useCompanyProfile()
   const pay = useRecordCustomerPayment(id)
   const removePayment = useDeleteCustomerPayment(id)
   const [downloading, setDownloading] = useState(false)
@@ -51,7 +54,8 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
     setDownloading(true)
     try {
       const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
-      downloadBlob(await buildCommercialPdf(salesInvoicePdfDoc(inv, org)), `${inv.invoiceNumber}.pdf`)
+      const blob = usesEfrisLayout(org, inv.type) ? await buildEfrisInvoicePdf(inv, org) : await buildCommercialPdf(salesInvoicePdfDoc(inv, org))
+      downloadBlob(blob, `${inv.invoiceNumber}.pdf`)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
     } finally {
@@ -144,11 +148,14 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
                   </Link>
                 ) : null,
               },
+              { label: "Served by", value: inv.servedBy },
               { label: "Notes", value: inv.notes },
             ]}
           />
         </CardContent>
       </Card>
+
+      {usesEfrisLayout(org, inv.type) && inv.status !== "VOID" && <FiscalDetailsCard inv={inv} />}
 
       <Card>
         <CardHeader>

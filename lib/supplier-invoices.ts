@@ -46,6 +46,9 @@ export async function invoiceData(orgId: string, baseCurrency: string, data: Sup
     fileUrl: data.fileUrl || null,
     fileName: data.fileName || null,
     notes: data.notes || null,
+    fiscalDocumentNumber: data.fiscalDocumentNumber?.trim() || null,
+    fiscalVerificationCode: data.fiscalVerificationCode?.trim() || null,
+    fiscalDeviceNumber: data.fiscalDeviceNumber?.trim() || null,
   }
 }
 

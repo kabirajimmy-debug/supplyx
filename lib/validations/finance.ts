@@ -38,6 +38,9 @@ export const supplierInvoiceSchema = z.object({
   fileUrl: optionalText,
   fileName: optionalText,
   notes: optionalText,
+  fiscalDocumentNumber: optionalText,
+  fiscalVerificationCode: optionalText,
+  fiscalDeviceNumber: optionalText,
 })
 
 export type SupplierInvoiceInput = z.infer<typeof supplierInvoiceSchema>

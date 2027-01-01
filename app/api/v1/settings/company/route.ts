@@ -37,6 +37,9 @@ export const PATCH = withApiErrors(async (request: NextRequest) => {
       bankSwiftCode: data.bankSwiftCode || null,
       bankCountry: data.bankCountry || null,
       documentFooter: data.documentFooter || null,
+      businessRegNumber: data.businessRegNumber || null,
+      tradeName: data.tradeName || null,
+      invoiceFormat: data.invoiceFormat || null,
     },
   })
 

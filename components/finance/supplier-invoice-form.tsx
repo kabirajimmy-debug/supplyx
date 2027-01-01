@@ -54,6 +54,9 @@ function defaultsFrom(inv: SupplierInvoiceDetail | undefined, currency: string, 
       fileUrl: "",
       fileName: "",
       notes: "",
+      fiscalDocumentNumber: "",
+      fiscalVerificationCode: "",
+      fiscalDeviceNumber: "",
       lines: [{ ...EMPTY_LINE }],
     }
   }
@@ -78,6 +81,9 @@ function defaultsFrom(inv: SupplierInvoiceDetail | undefined, currency: string, 
     fileUrl: inv.fileUrl ?? "",
     fileName: inv.fileName ?? "",
     notes: inv.notes ?? "",
+    fiscalDocumentNumber: inv.fiscalDocumentNumber ?? "",
+    fiscalVerificationCode: inv.fiscalVerificationCode ?? "",
+    fiscalDeviceNumber: inv.fiscalDeviceNumber ?? "",
     lines: inv.lines.map((l) => ({
       poLineId: l.poLineId ?? "",
       productId: l.poLine?.productId ?? "",
@@ -270,6 +276,9 @@ export function SupplierInvoiceForm({ invoice }: { invoice?: SupplierInvoiceDeta
               <NumberField control={control} name="exchangeRate" label={`Exchange rate into ${profile.currency}`} step="any" description="Empty = stored rate for the invoice date." />
               <TextField control={control} name="supplierTaxId" label="Supplier tax / VAT ID" />
               <TextField control={control} name="buyerTaxId" label="Your tax / VAT ID" />
+              <TextField control={control} name="fiscalDocumentNumber" label="Fiscal Document Number (FDN)" description="From a fiscal e-invoice, e.g. URA EFRIS." />
+              <TextField control={control} name="fiscalVerificationCode" label="Verification code" />
+              <TextField control={control} name="fiscalDeviceNumber" label="Fiscal device number" />
               <NumberField
                 control={control}
                 name="withholdingTaxPercent"

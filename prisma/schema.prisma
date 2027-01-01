@@ -159,6 +159,9 @@ model Organization {
   bankSwiftCode       String?
   bankCountry         String?
   documentFooter      String? // printed at the bottom of every generated document
+  businessRegNumber   String? // company registration number (e.g. URA BRN)
+  tradeName           String?
+  invoiceFormat       String? // STANDARD | URA_EFRIS; null = automatic (Uganda -> URA_EFRIS)
 
   taxRates         TaxRate[]
   exchangeRates    ExchangeRate[]
@@ -1122,28 +1125,31 @@ model SupplierInvoice {
   // --- International invoice details (all optional) ---
   // `amount` is the invoice total including tax; the amount actually payable
   // is amount - withholdingTaxAmount (see lib/commerce.ts).
-  type                  String            @default("INVOICE") // INVOICE | CREDIT_NOTE
-  creditedInvoiceId     String?
-  creditedInvoice       SupplierInvoice?  @relation("SupplierCreditNotes", fields: [creditedInvoiceId], references: [id])
-  creditNotes           SupplierInvoice[] @relation("SupplierCreditNotes")
-  invoiceDate           DateTime?
-  receivedDate          DateTime?
-  supplyDate            DateTime? // tax point / date of supply
-  paymentTerms          String?
-  supplierTaxId         String?
-  buyerTaxId            String?
-  subtotal              Decimal?          @db.Decimal(14, 2)
-  discountAmount        Decimal?          @db.Decimal(14, 2)
-  taxAmount             Decimal?          @db.Decimal(14, 2)
-  shippingAmount        Decimal?          @db.Decimal(14, 2)
-  withholdingTaxPercent Decimal?          @db.Decimal(6, 3)
-  withholdingTaxAmount  Decimal?          @db.Decimal(14, 2)
-  exchangeRate          Decimal?          @db.Decimal(18, 8)
-  amountPaid            Decimal           @default(0) @db.Decimal(14, 2)
-  paidAt                DateTime?
-  fileUrl               String?
-  fileName              String?
-  notes                 String?
+  type                   String            @default("INVOICE") // INVOICE | CREDIT_NOTE
+  creditedInvoiceId      String?
+  creditedInvoice        SupplierInvoice?  @relation("SupplierCreditNotes", fields: [creditedInvoiceId], references: [id])
+  creditNotes            SupplierInvoice[] @relation("SupplierCreditNotes")
+  invoiceDate            DateTime?
+  receivedDate           DateTime?
+  supplyDate             DateTime? // tax point / date of supply
+  paymentTerms           String?
+  supplierTaxId          String?
+  buyerTaxId             String?
+  subtotal               Decimal?          @db.Decimal(14, 2)
+  discountAmount         Decimal?          @db.Decimal(14, 2)
+  taxAmount              Decimal?          @db.Decimal(14, 2)
+  shippingAmount         Decimal?          @db.Decimal(14, 2)
+  withholdingTaxPercent  Decimal?          @db.Decimal(6, 3)
+  withholdingTaxAmount   Decimal?          @db.Decimal(14, 2)
+  exchangeRate           Decimal?          @db.Decimal(18, 8)
+  amountPaid             Decimal           @default(0) @db.Decimal(14, 2)
+  paidAt                 DateTime?
+  fileUrl                String?
+  fileName               String?
+  notes                  String?
+  fiscalDocumentNumber   String?
+  fiscalVerificationCode String?
+  fiscalDeviceNumber     String?
 
   lines    SupplierInvoiceLine[]
   payments SupplierPayment[]
@@ -1443,27 +1449,35 @@ model SalesInvoice {
   creditedInvoice   SalesInvoice?  @relation("SalesCreditNotes", fields: [creditedInvoiceId], references: [id])
   creditNotes       SalesInvoice[] @relation("SalesCreditNotes")
 
-  status            SalesInvoiceStatus @default(DRAFT)
-  issueDate         DateTime           @default(now())
-  supplyDate        DateTime?
-  dueDate           DateTime?
-  currency          String             @default("USD")
-  exchangeRate      Decimal?           @db.Decimal(18, 8)
-  paymentTerms      String?
-  incoterm          String?
-  incotermLocation  String?
-  customerReference String?
-  subtotal          Decimal            @default(0) @db.Decimal(14, 2)
-  discountAmount    Decimal            @default(0) @db.Decimal(14, 2)
-  taxAmount         Decimal            @default(0) @db.Decimal(14, 2)
-  shippingAmount    Decimal            @default(0) @db.Decimal(14, 2)
-  total             Decimal            @default(0) @db.Decimal(14, 2)
-  amountPaid        Decimal            @default(0) @db.Decimal(14, 2)
-  sellerTaxId       String?
-  buyerTaxId        String?
-  notes             String?
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  status                 SalesInvoiceStatus @default(DRAFT)
+  issueDate              DateTime           @default(now())
+  supplyDate             DateTime?
+  dueDate                DateTime?
+  currency               String             @default("USD")
+  exchangeRate           Decimal?           @db.Decimal(18, 8)
+  paymentTerms           String?
+  incoterm               String?
+  incotermLocation       String?
+  customerReference      String?
+  subtotal               Decimal            @default(0) @db.Decimal(14, 2)
+  discountAmount         Decimal            @default(0) @db.Decimal(14, 2)
+  taxAmount              Decimal            @default(0) @db.Decimal(14, 2)
+  shippingAmount         Decimal            @default(0) @db.Decimal(14, 2)
+  total                  Decimal            @default(0) @db.Decimal(14, 2)
+  amountPaid             Decimal            @default(0) @db.Decimal(14, 2)
+  sellerTaxId            String?
+  buyerTaxId             String?
+  notes                  String?
+  servedBy               String?
+  // Fiscal (tax authority e-invoicing) details, e.g. URA EFRIS: copied from the fiscal receipt
+  fiscalDocumentNumber   String?
+  fiscalVerificationCode String?
+  fiscalDeviceNumber     String?
+  fiscalIssuedAt         DateTime?
+  fiscalQrCode           String?
+  fiscalMode             String? // Online | Offline
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
 
   lines    SalesInvoiceLine[]
   payments CustomerPayment[]

@@ -47,6 +47,7 @@ export function SalesInvoiceForm({ invoice }: { invoice?: SalesInvoiceDetail }) 
           customerReference: invoice.customerReference ?? "",
           shippingCost: num(invoice.shippingAmount) || undefined,
           notes: invoice.notes ?? "",
+          servedBy: invoice.servedBy ?? "",
           lines: invoice.lines.map((l) => ({
             productId: l.productId ?? "",
             description: l.description,
@@ -176,6 +177,7 @@ export function SalesInvoiceForm({ invoice }: { invoice?: SalesInvoiceDetail }) 
                 />
               )}
               <TextField control={control} name="customerReference" label="Customer's reference / PO" />
+              <TextField control={control} name="servedBy" label="Served by" placeholder="Defaults to you" />
             </FormSection>
             <FormSection title="Dates & terms">
               <TextField control={control} name="issueDate" label="Invoice date" type="date" />
@@ -213,7 +215,7 @@ export function SalesInvoiceForm({ invoice }: { invoice?: SalesInvoiceDetail }) 
         </Card>
         <Card>
           <CardContent className="pt-6">
-            <TextAreaField control={control} name="notes" label="Notes (printed on the invoice)" rows={3} />
+            <TextAreaField control={control} name="notes" label="Notes / remarks (printed on the invoice)" rows={3} />
           </CardContent>
         </Card>
         <div className="flex justify-end gap-2">

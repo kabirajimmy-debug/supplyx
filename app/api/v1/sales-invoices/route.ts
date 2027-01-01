@@ -32,7 +32,7 @@ export const POST = withApiErrors(async (request: NextRequest) => {
     data: {
       orgId,
       invoiceNumber: await nextSalesInvoiceNumber(orgId, data.type),
-      ...(await salesInvoiceData(orgId, org, data, customer.taxId)),
+      ...(await salesInvoiceData(orgId, org, { ...data, servedBy: data.servedBy || user.name || undefined }, customer.taxId)),
       status: "DRAFT",
       lines: { create: salesLinesData(data.lines) },
     },

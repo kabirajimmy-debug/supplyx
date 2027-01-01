@@ -117,6 +117,9 @@ export function SupplierInvoiceDetailView({ id }: { id: string }) {
                   .filter(Boolean)
                   .join(" · ") || null,
               },
+              { label: "Fiscal Document Number", value: inv.fiscalDocumentNumber },
+              { label: "Verification code", value: inv.fiscalVerificationCode },
+              { label: "Fiscal device", value: inv.fiscalDeviceNumber },
               { label: "Notes", value: inv.notes },
             ]}
           />

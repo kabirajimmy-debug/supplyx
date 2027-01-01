@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
 import { apiFetch } from "@/lib/api-client"
-import type { CustomerInput, SalesInvoiceInput, SalesOrderInput } from "@/lib/validations/sales"
+import type { FiscalDetailsInput, CustomerInput, SalesInvoiceInput, SalesOrderInput } from "@/lib/validations/sales"
 import type { PaymentInput } from "@/lib/validations/commerce"
 import type { PaymentRow } from "@/hooks/use-finance"
 
@@ -120,6 +120,13 @@ export interface SalesInvoiceDetail extends Omit<SalesInvoiceListItem, "customer
   sellerTaxId: string | null
   buyerTaxId: string | null
   notes: string | null
+  servedBy: string | null
+  fiscalDocumentNumber: string | null
+  fiscalVerificationCode: string | null
+  fiscalDeviceNumber: string | null
+  fiscalIssuedAt: string | null
+  fiscalQrCode: string | null
+  fiscalMode: string | null
   customer: Customer
   salesOrder: { id: string; orderNumber: string; shippingAddress: string | null } | null
   lines: SalesLine[]
@@ -221,6 +228,14 @@ export function useDeleteCustomerPayment(id: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (paymentId: string) => apiFetch(`/api/v1/sales-invoices/${id}/payments/${paymentId}`, { method: "DELETE" }),
+    onSuccess: () => invalidate(qc),
+  })
+}
+
+export function useRecordFiscalDetails(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (data: FiscalDetailsInput) => apiFetch(`/api/v1/sales-invoices/${id}/fiscal`, { method: "PUT", body: JSON.stringify(data) }),
     onSuccess: () => invalidate(qc),
   })
 }

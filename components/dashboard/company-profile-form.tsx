@@ -42,6 +42,9 @@ export function CompanyProfileForm() {
       bankSwiftCode: profile.bankSwiftCode ?? "",
       bankCountry: profile.bankCountry ?? "",
       documentFooter: profile.documentFooter ?? "",
+      businessRegNumber: profile.businessRegNumber ?? "",
+      tradeName: profile.tradeName ?? "",
+      invoiceFormat: (profile.invoiceFormat ?? "") as CompanyProfileInput["invoiceFormat"],
     },
   })
 
@@ -160,6 +163,8 @@ export function CompanyProfileForm() {
             </p>
             <FormSection title="Legal identity">
               <TextField control={form.control} name="legalName" label="Registered legal name" placeholder="e.g. Acme Trading Ltd" />
+              <TextField control={form.control} name="tradeName" label="Trade name" placeholder="If different from the legal name" />
+              <TextField control={form.control} name="businessRegNumber" label="Business registration number (BRN)" />
               <TextField control={form.control} name="city" label="City" />
               <TextField control={form.control} name="postalCode" label="Postal code" />
               <TextField control={form.control} name="website" label="Website" type="url" />
@@ -184,6 +189,16 @@ export function CompanyProfileForm() {
                 label="Date & number format on documents"
                 emptyLabel="English (UK)"
                 options={DOCUMENT_LOCALES.map((l) => ({ value: l.value, label: l.label }))}
+              />
+              <SelectField
+                control={form.control}
+                name="invoiceFormat"
+                label="Tax invoice layout"
+                emptyLabel="Automatic (URA EFRIS in Uganda)"
+                options={[
+                  { value: "URA_EFRIS", label: "URA EFRIS e-invoice (Uganda)" },
+                  { value: "STANDARD", label: "Standard international invoice" },
+                ]}
               />
             </FormSection>
             <FormSection title="Bank details for receiving payment" description="Printed on your sales invoices.">

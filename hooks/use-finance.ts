@@ -51,6 +51,9 @@ export interface SupplierInvoiceDetail extends Omit<SupplierInvoiceListItem, "su
   fileUrl: string | null
   fileName: string | null
   notes: string | null
+  fiscalDocumentNumber: string | null
+  fiscalVerificationCode: string | null
+  fiscalDeviceNumber: string | null
   supplier: {
     id: string
     name: string

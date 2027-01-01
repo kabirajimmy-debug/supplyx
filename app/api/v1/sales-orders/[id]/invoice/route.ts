@@ -52,7 +52,7 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
     data: {
       orgId,
       invoiceNumber: await nextSalesInvoiceNumber(orgId, type),
-      ...(await salesInvoiceData(orgId, org, input, order.customer.taxId)),
+      ...(await salesInvoiceData(orgId, org, { ...input, servedBy: user.name || undefined }, order.customer.taxId)),
       status: "DRAFT",
       lines: { create: salesLinesData(input.lines) },
     },
