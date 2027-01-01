@@ -6,6 +6,8 @@ import { logAudit } from "@/lib/audit"
 import { purchaseOrderSchema, fromQuotationSchema } from "@/lib/validations/purchase-order"
 import { emitUsageEvent } from "@/lib/billing"
 import { syncTradeForPurchaseOrder } from "@/lib/trading-community"
+import { poHeaderData, poLinesData, resolvePoExchangeRate } from "@/lib/purchase-orders"
+import { getRate } from "@/lib/exchange-rates"
 
 export const GET = withApiErrors(async (request: NextRequest) => {
   const { orgId } = await requireApiSession()
@@ -33,7 +35,7 @@ async function nextPoNumber(orgId: string) {
 }
 
 export const POST = withApiErrors(async (request: NextRequest) => {
-  const { orgId, user } = await requireApiSession()
+  const { orgId, user, org } = await requireApiSession()
   const body = await request.json()
   const db = tenantDb(orgId)
 
@@ -53,6 +55,11 @@ export const POST = withApiErrors(async (request: NextRequest) => {
     if (existingPo) return NextResponse.json(existingPo)
 
     const poNumber = await nextPoNumber(orgId)
+    // Carry the supplier's agreed commercial terms onto the new PO.
+    const supplier = await db.supplier.findUnique({
+      where: { id: quotation.supplierId },
+      select: { incoterms: true, paymentTerms: true },
+    })
     const po = await db.purchaseOrder.create({
       data: {
         orgId,
@@ -61,6 +68,12 @@ export const POST = withApiErrors(async (request: NextRequest) => {
         quotationId: quotation.id,
         currency: quotation.currency,
         status: "DRAFT",
+        orderDate: new Date(),
+        incoterms: supplier?.incoterms ?? null,
+        paymentTerms: supplier?.paymentTerms ?? org.defaultPaymentTerms ?? null,
+        buyerContactName: user.name,
+        buyerContactEmail: user.email,
+        exchangeRate: await getRate(orgId, quotation.currency, org.currency),
         lines: {
           create: quotation.lines.map((line) => ({
             productId: line.rfqLine.productId,
@@ -88,20 +101,12 @@ export const POST = withApiErrors(async (request: NextRequest) => {
     data: {
       orgId,
       poNumber,
-      supplierId: data.supplierId,
+      ...poHeaderData(data),
+      orderDate: poHeaderData(data).orderDate ?? new Date(),
       quotationId: data.quotationId || null,
-      incoterms: data.incoterms,
-      currency: data.currency,
-      isBlanket: data.isBlanket,
+      exchangeRate: await resolvePoExchangeRate(orgId, org.currency, data),
       status: "DRAFT",
-      lines: {
-        create: data.lines.map((line) => ({
-          productId: line.productId || null,
-          description: line.description,
-          qty: line.qty,
-          unitPrice: line.unitPrice,
-        })),
-      },
+      lines: { create: poLinesData(data.lines) },
     },
     include: { lines: true },
   })

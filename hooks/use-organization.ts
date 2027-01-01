@@ -12,6 +12,20 @@ export interface CompanyProfile {
   phone: string | null
   email: string | null
   taxId: string | null
+  currency: string
+  legalName: string | null
+  city: string | null
+  postalCode: string | null
+  website: string | null
+  documentLocale: string | null
+  defaultPaymentTerms: string | null
+  bankName: string | null
+  bankAccountName: string | null
+  bankAccountNumber: string | null
+  bankIban: string | null
+  bankSwiftCode: string | null
+  bankCountry: string | null
+  documentFooter: string | null
 }
 
 export function useCompanyProfile() {

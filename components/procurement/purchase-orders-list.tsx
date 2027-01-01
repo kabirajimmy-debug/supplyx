@@ -7,6 +7,7 @@ import { usePurchaseOrders } from "@/hooks/use-purchase-orders"
 import { EmptyState } from "@/components/empty-state"
 import { StatusBadge } from "@/components/status-badge"
 import { PO_STATUS_CONFIG } from "@/lib/status-config"
+import { documentTotals, formatMoney } from "@/lib/commerce"
 
 export function PurchaseOrdersList() {
   const { data } = usePurchaseOrders()
@@ -16,7 +17,7 @@ export function PurchaseOrdersList() {
       <EmptyState
         icon={FileText}
         title="No purchase orders yet"
-        description="Purchase orders are generated from an awarded RFQ quotation, or created directly."
+        description="Create a purchase order directly, or generate one from an awarded RFQ quotation."
       />
     )
   }
@@ -28,7 +29,8 @@ export function PurchaseOrdersList() {
           <tr className="border-b border-border text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">
             <th className="px-4 py-3">PO Number</th>
             <th className="px-4 py-3">Supplier</th>
-            <th className="px-4 py-3">Lines total</th>
+            <th className="px-4 py-3">Total</th>
+            <th className="px-4 py-3">Delivery by</th>
             <th className="px-4 py-3">Status</th>
             <th className="px-4 py-3">Created</th>
           </tr>
@@ -36,7 +38,7 @@ export function PurchaseOrdersList() {
         <tbody>
           {data.purchaseOrders.map((po) => {
             const config = PO_STATUS_CONFIG[po.status] ?? { label: po.status, tone: "faint" as const }
-            const total = po.lines.reduce((sum, l) => sum + Number(l.qty) * Number(l.unitPrice), 0)
+            const total = documentTotals(po.lines, { shipping: po.shippingCost }).total
             return (
               <tr key={po.id} className="border-b border-border last:border-0 hover:bg-muted/40">
                 <td className="px-4 py-3">
@@ -46,8 +48,11 @@ export function PurchaseOrdersList() {
                   {po.isBlanket && <span className="ml-2 text-xs text-ink-faint">Blanket</span>}
                 </td>
                 <td className="px-4 py-3 text-ink-muted">{po.supplier.name}</td>
-                <td className="px-4 py-3 tabular-nums text-ink-muted">
-                  {po.currency} {total.toFixed(2)}
+                <td className="px-4 py-3 tabular-nums text-ink-muted">{formatMoney(total, po.currency)}</td>
+                <td className="px-4 py-3 text-ink-muted">
+                  {po.promisedDeliveryDate ?? po.requestedDeliveryDate
+                    ? new Date((po.promisedDeliveryDate ?? po.requestedDeliveryDate)!).toLocaleDateString()
+                    : "—"}
                 </td>
                 <td className="px-4 py-3">
                   <StatusBadge label={config.label} tone={config.tone} />

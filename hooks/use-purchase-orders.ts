@@ -2,7 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
 import { apiFetch } from "@/lib/api-client"
-import type { PurchaseOrderInput } from "@/lib/validations/purchase-order"
+import type { AcknowledgePoInput, PurchaseOrderInput } from "@/lib/validations/purchase-order"
+import type { ContractPriceCheck } from "@/lib/purchase-orders"
 import type { GoodsReceiptInput } from "@/lib/validations/procurement"
 
 export function usePurchaseOrders() {
@@ -27,13 +28,63 @@ export interface PurchaseOrderListItem {
   isBlanket: boolean
   createdAt: string
   supplier: { name: string }
-  lines: { qty: string; unitPrice: string }[]
+  shippingCost: string | null
+  requestedDeliveryDate: string | null
+  promisedDeliveryDate: string | null
+  lines: { qty: string; unitPrice: string; discountPercent: string | null; taxRatePercent: string | null }[]
 }
 
-export interface PurchaseOrderDetail extends PurchaseOrderListItem {
+export interface PurchaseOrderLineDetail {
+  id: string
+  productId: string | null
+  description: string
+  qty: string
+  unitPrice: string
+  receivedQty: string
+  uom: string | null
+  discountPercent: string | null
+  taxRatePercent: string | null
+  requestedDate: string | null
+  product: { name: string; sku: string; hsCode: string | null; countryOfOrigin: string | null } | null
+}
+
+export interface PurchaseOrderDetail extends Omit<PurchaseOrderListItem, "lines"> {
+  supplierId: string
+  quotationId: string | null
   incoterms: string | null
-  supplier: { id: string; name: string; country: string }
-  lines: { id: string; description: string; qty: string; unitPrice: string; receivedQty: string; product: { name: string; sku: string } | null }[]
+  orderDate: string | null
+  requestedDeliveryDate: string | null
+  promisedDeliveryDate: string | null
+  deliveryWarehouseId: string | null
+  deliveryAddress: string | null
+  incotermLocation: string | null
+  paymentTerms: string | null
+  buyerContactName: string | null
+  buyerContactEmail: string | null
+  supplierReference: string | null
+  contractId: string | null
+  revision: number
+  sentAt: string | null
+  acknowledgedAt: string | null
+  acknowledgementRef: string | null
+  shippingCost: string | null
+  exchangeRate: string | null
+  notes: string | null
+  termsAndConditions: string | null
+  supplier: {
+    id: string
+    name: string
+    country: string
+    address: string | null
+    taxId: string | null
+    website: string | null
+    contacts: { name: string; email: string | null; phone: string | null }[]
+  }
+  deliveryWarehouse: { id: string; name: string; address: string | null; city: string | null; country: string | null } | null
+  contract: { id: string; title: string; contractNumber: string | null } | null
+  invoices: { id: string; invoiceNumber: string; amount: string; currency: string; status: string; type: string; dueDate: string | null }[]
+  contractChecks: ContractPriceCheck[]
+  lines: PurchaseOrderLineDetail[]
   goodsReceipts: { id: string; receivedAt: string; notes: string | null; receivedBy: { name: string }; lines: { poLineId: string; qtyReceived: string; condition: string | null }[] }[]
   approval: {
     id: string
@@ -56,6 +107,31 @@ export function useCreatePurchaseOrder() {
   return useMutation({
     mutationFn: (data: PurchaseOrderInput | { quotationId: string }) =>
       apiFetch("/api/v1/purchase-orders", { method: "POST", body: JSON.stringify(data) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["purchase-orders"] }),
+  })
+}
+
+export function useUpdatePurchaseOrder(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: PurchaseOrderInput) => apiFetch(`/api/v1/purchase-orders/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["purchase-orders"] }),
+  })
+}
+
+export function useSendPurchaseOrder(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiFetch(`/api/v1/purchase-orders/${id}/send`, { method: "POST" }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["purchase-orders"] }),
+  })
+}
+
+export function useAcknowledgePurchaseOrder(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (data: AcknowledgePoInput) =>
+      apiFetch(`/api/v1/purchase-orders/${id}/acknowledge`, { method: "POST", body: JSON.stringify(data) }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["purchase-orders"] }),
   })
 }

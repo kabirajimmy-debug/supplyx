@@ -221,6 +221,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { label: "Roles", href: "/dashboard/admin/roles" },
           { label: "Billing", href: "/dashboard/admin/billing" },
           { label: "Organization", href: "/dashboard/admin/company" },
+          { label: "Tax & Currency", href: "/dashboard/admin/tax-currency" },
           { label: "Integrations", href: "/dashboard/admin/integrations" },
           { label: "API & Developers", href: "/dashboard/admin/api" },
         ],

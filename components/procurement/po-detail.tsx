@@ -1,74 +1,130 @@
 "use client"
 
-import { useState } from "react"
-import { Suspense } from "react"
+import { useState, Suspense } from "react"
+import Link from "next/link"
 import { toast } from "sonner"
+import { AlertTriangle, Download, Pencil, Send } from "lucide-react"
 
-import { usePurchaseOrder, useSubmitPurchaseOrder, useDecidePurchaseOrder } from "@/hooks/use-purchase-orders"
+import {
+  usePurchaseOrder,
+  useSubmitPurchaseOrder,
+  useDecidePurchaseOrder,
+  useSendPurchaseOrder,
+  useAcknowledgePurchaseOrder,
+} from "@/hooks/use-purchase-orders"
+import type { CompanyProfile } from "@/hooks/use-organization"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { StatusBadge } from "@/components/status-badge"
 import { PO_STATUS_CONFIG } from "@/lib/status-config"
 import { ReceiveGoodsForm } from "@/components/procurement/receive-goods-form"
 import { ThreeWayMatch } from "@/components/procurement/three-way-match"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorBoundary } from "@/components/error-boundary"
+import { TotalsSummary } from "@/components/forms/line-items-editor"
+import { DetailGrid } from "@/components/forms/detail-grid"
+import { apiFetch } from "@/lib/api-client"
+import { documentTotals, formatDate, formatMoney, lineAmounts, paymentTermsLabel } from "@/lib/commerce"
+import { buildCommercialPdf } from "@/lib/commercial-documents"
+import { incotermText, purchaseOrderPdfDoc } from "@/lib/document-builders"
+import { downloadBlob } from "@/lib/trade-documents"
 
 export function PoDetail({ id }: { id: string }) {
   const { data: po } = usePurchaseOrder(id)
   const [showReceiveForm, setShowReceiveForm] = useState(false)
+  const [showAckForm, setShowAckForm] = useState(false)
+  const [downloading, setDownloading] = useState(false)
   const submitMutation = useSubmitPurchaseOrder(id)
   const decideMutation = useDecidePurchaseOrder(id)
+  const sendMutation = useSendPurchaseOrder(id)
   const config = PO_STATUS_CONFIG[po.status] ?? { label: po.status, tone: "faint" as const }
-  const total = po.lines.reduce((sum, l) => sum + Number(l.qty) * Number(l.unitPrice), 0)
+  const totals = documentTotals(po.lines, { shipping: po.shippingCost })
 
-  async function handleSubmit() {
+  async function run(action: () => Promise<unknown>, success: string) {
     try {
-      await submitMutation.mutateAsync()
-      toast.success("PO submitted")
-    } catch {
-      toast.error("Couldn't submit")
+      await action()
+      toast.success(success)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Something went wrong")
     }
   }
 
-  async function handleDecide(decision: "APPROVED" | "REJECTED") {
+  async function downloadPdf() {
+    setDownloading(true)
     try {
-      await decideMutation.mutateAsync({ decision })
-      toast.success(decision === "APPROVED" ? "Approved" : "Rejected")
+      const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
+      const blob = await buildCommercialPdf(purchaseOrderPdfDoc(po, org))
+      downloadBlob(blob, `${po.poNumber}${po.revision ? `-rev${po.revision}` : ""}.pdf`)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't record decision")
+      toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
+    } finally {
+      setDownloading(false)
     }
   }
 
   const canReceive = ["APPROVED", "SENT", "PARTIALLY_RECEIVED"].includes(po.status)
+  const canEdit = ["DRAFT", "PENDING_APPROVAL", "APPROVED"].includes(po.status)
+  const canAcknowledge = ["APPROVED", "SENT", "PARTIALLY_RECEIVED"].includes(po.status)
+  const baseRate = po.exchangeRate ? Number(po.exchangeRate) : null
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h2 className="text-xl font-bold text-ink">{po.poNumber}</h2>
             <StatusBadge label={config.label} tone={config.tone} />
+            {po.revision > 0 && <StatusBadge label={`Revision ${po.revision}`} tone="info" />}
+            {po.acknowledgedAt && <StatusBadge label="Acknowledged by supplier" tone="success" />}
           </div>
           <p className="mt-1 text-sm text-ink-muted">
-            {po.supplier.name} · {po.currency} {total.toFixed(2)}
+            {po.supplier.name} · {formatMoney(totals.total, po.currency)}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={downloadPdf} disabled={downloading}>
+            <Download className="size-4" /> {downloading ? "Preparing..." : "PDF"}
+          </Button>
+          {canEdit && (
+            <Button size="sm" variant="outline" render={<Link href={`/dashboard/procurement/purchase-orders/${id}/edit`} />} nativeButton={false}>
+              <Pencil className="size-4" /> {po.status === "DRAFT" ? "Edit" : "Amend"}
+            </Button>
+          )}
           {po.status === "DRAFT" && (
-            <Button size="sm" onClick={handleSubmit} disabled={submitMutation.isPending}>
+            <Button size="sm" onClick={() => run(() => submitMutation.mutateAsync(), "PO submitted")} disabled={submitMutation.isPending}>
               Submit for approval
             </Button>
           )}
           {po.status === "PENDING_APPROVAL" && (
             <>
-              <Button size="sm" onClick={() => handleDecide("APPROVED")} disabled={decideMutation.isPending}>
+              <Button
+                size="sm"
+                onClick={() => run(() => decideMutation.mutateAsync({ decision: "APPROVED" }), "Approved")}
+                disabled={decideMutation.isPending}
+              >
                 Approve
               </Button>
-              <Button size="sm" variant="destructive" onClick={() => handleDecide("REJECTED")} disabled={decideMutation.isPending}>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => run(() => decideMutation.mutateAsync({ decision: "REJECTED" }), "Rejected")}
+                disabled={decideMutation.isPending}
+              >
                 Reject
               </Button>
             </>
+          )}
+          {po.status === "APPROVED" && (
+            <Button size="sm" onClick={() => run(() => sendMutation.mutateAsync(), "Marked as sent to supplier")} disabled={sendMutation.isPending}>
+              <Send className="size-4" /> Mark as sent
+            </Button>
+          )}
+          {canAcknowledge && !showAckForm && (
+            <Button size="sm" variant="outline" onClick={() => setShowAckForm(true)}>
+              {po.acknowledgedAt ? "Update acknowledgement" : "Record acknowledgement"}
+            </Button>
           )}
           {canReceive && !showReceiveForm && (
             <Button size="sm" variant="outline" onClick={() => setShowReceiveForm(true)}>
@@ -78,35 +134,155 @@ export function PoDetail({ id }: { id: string }) {
         </div>
       </div>
 
+      {po.contractChecks.length > 0 && (
+        <Card className="border-amber/40">
+          <CardContent className="space-y-2 pt-6 text-sm">
+            <p className="flex items-center gap-2 font-semibold text-ink">
+              <AlertTriangle className="size-4 text-amber" /> Prices differ from the contract
+            </p>
+            <ul className="space-y-1 text-ink-muted">
+              {po.contractChecks.map((c, i) => (
+                <li key={i}>
+                  <span className="text-ink">{c.poLineDescription}</span>: ordered at {c.orderedPrice.toFixed(2)}, contract{" "}
+                  {c.contractNumber ?? c.contractTitle} says {c.contractPrice.toFixed(2)} (
+                  {c.differencePercent > 0 ? "+" : ""}
+                  {c.differencePercent}%){c.currencyMismatch && " · contract is in a different currency"}
+                  {c.outsideQuantityRange && " · quantity outside the contract's agreed range"}
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      {showAckForm && <AcknowledgeForm poId={id} onDone={() => setShowAckForm(false)} />}
       {showReceiveForm && <ReceiveGoodsForm po={po} onDone={() => setShowReceiveForm(false)} />}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Order details</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DetailGrid
+            items={[
+              { label: "Supplier", value: `${po.supplier.name} (${po.supplier.country})` },
+              { label: "Order date", value: formatDate(po.orderDate ?? po.createdAt) },
+              { label: "Requested delivery", value: po.requestedDeliveryDate ? formatDate(po.requestedDeliveryDate) : null },
+              { label: "Promised delivery", value: po.promisedDeliveryDate ? formatDate(po.promisedDeliveryDate) : null },
+              { label: "Incoterms", value: incotermText(po.incoterms, po.incotermLocation) },
+              { label: "Payment terms", value: paymentTermsLabel(po.paymentTerms) },
+              { label: "Currency", value: po.currency },
+              { label: "Exchange rate", value: baseRate && baseRate !== 1 ? `1 ${po.currency} = ${baseRate.toPrecision(6)} (base)` : null },
+              { label: "Deliver to", value: po.deliveryWarehouse?.name ?? po.deliveryAddress },
+              {
+                label: "Contract",
+                value: po.contract ? (
+                  <Link className="hover:text-brand" href={`/dashboard/contracts/${po.contract.id}`}>
+                    {po.contract.contractNumber ?? po.contract.title}
+                  </Link>
+                ) : null,
+              },
+              { label: "Supplier reference", value: po.supplierReference },
+              { label: "Buyer contact", value: [po.buyerContactName, po.buyerContactEmail].filter(Boolean).join(" · ") || null },
+              { label: "Sent to supplier", value: po.sentAt ? formatDate(po.sentAt) : null },
+              {
+                label: "Acknowledged",
+                value: po.acknowledgedAt ? `${formatDate(po.acknowledgedAt)}${po.acknowledgementRef ? ` · ref ${po.acknowledgementRef}` : ""}` : null,
+              },
+            ]}
+          />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Lines</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">
-                <th className="px-4 py-3">Description</th>
-                <th className="px-4 py-3">Qty</th>
-                <th className="px-4 py-3">Unit price</th>
-                <th className="px-4 py-3">Received</th>
-              </tr>
-            </thead>
-            <tbody>
-              {po.lines.map((line) => (
-                <tr key={line.id} className="border-b border-border last:border-0">
-                  <td className="px-4 py-3 text-ink">{line.description}</td>
-                  <td className="px-4 py-3 text-ink-muted">{line.qty}</td>
-                  <td className="px-4 py-3 text-ink-muted">{line.unitPrice}</td>
-                  <td className="px-4 py-3 text-ink-muted">{line.receivedQty}</td>
+        <CardContent className="space-y-4 p-0 pb-6">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs font-semibold uppercase tracking-wide text-ink-muted">
+                  <th className="px-4 py-3">Description</th>
+                  <th className="px-4 py-3 text-right">Qty</th>
+                  <th className="px-4 py-3 text-right">Unit price</th>
+                  <th className="px-4 py-3 text-right">Disc.</th>
+                  <th className="px-4 py-3 text-right">Tax</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3 text-right">Received</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {po.lines.map((line) => (
+                  <tr key={line.id} className="border-b border-border last:border-0">
+                    <td className="px-4 py-3 text-ink">
+                      {line.description}
+                      <span className="block text-xs text-ink-faint">
+                        {[line.product?.sku, line.requestedDate ? `needed by ${formatDate(line.requestedDate)}` : null].filter(Boolean).join(" · ")}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums text-ink-muted">
+                      {Number(line.qty)} {line.uom ?? ""}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums text-ink-muted">{Number(line.unitPrice).toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-ink-muted">{line.discountPercent ? `${Number(line.discountPercent)}%` : "—"}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-ink-muted">{line.taxRatePercent ? `${Number(line.taxRatePercent)}%` : "—"}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-ink">{lineAmounts(line).net.toFixed(2)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-ink-muted">{Number(line.receivedQty)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex justify-end px-4">
+            <TotalsSummary totals={totals} currency={po.currency} />
+          </div>
         </CardContent>
       </Card>
+
+      {(po.notes || po.termsAndConditions) && (
+        <Card>
+          <CardContent className="grid gap-4 pt-6 text-sm sm:grid-cols-2">
+            {po.notes && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Notes to supplier</p>
+                <p className="mt-1 whitespace-pre-wrap text-ink">{po.notes}</p>
+              </div>
+            )}
+            {po.termsAndConditions && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-ink-muted">Terms &amp; conditions</p>
+                <p className="mt-1 whitespace-pre-wrap text-ink">{po.termsAndConditions}</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {po.invoices.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Supplier invoices</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {po.invoices.map((inv) => (
+              <Link
+                key={inv.id}
+                href={`/dashboard/finance/invoices/${inv.id}`}
+                className="flex items-center justify-between rounded-lg px-2 py-1.5 hover:bg-muted"
+              >
+                <span className="text-ink">
+                  {inv.type === "CREDIT_NOTE" ? "Credit note " : ""}
+                  {inv.invoiceNumber}
+                </span>
+                <span className="text-ink-muted">
+                  {formatMoney(inv.amount, inv.currency)} · {inv.status.replace("_", " ").toLowerCase()}
+                </span>
+              </Link>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {po.goodsReceipts.length > 0 && (
         <Card>
@@ -137,5 +313,55 @@ export function PoDetail({ id }: { id: string }) {
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+function AcknowledgeForm({ poId, onDone }: { poId: string; onDone: () => void }) {
+  const mutation = useAcknowledgePurchaseOrder(poId)
+  const [ref, setRef] = useState("")
+  const [promised, setPromised] = useState("")
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    try {
+      await mutation.mutateAsync({ acknowledgementRef: ref, promisedDeliveryDate: promised, acknowledgedAt: date })
+      toast.success("Acknowledgement recorded")
+      onDone()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save")
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Supplier acknowledgement</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={save} className="grid gap-3 sm:grid-cols-4 sm:items-end">
+          <div className="space-y-1.5">
+            <Label htmlFor="ack-date">Acknowledged on</Label>
+            <Input id="ack-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ack-ref">Supplier&apos;s order reference</Label>
+            <Input id="ack-ref" value={ref} onChange={(e) => setRef(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ack-promised">Promised delivery date</Label>
+            <Input id="ack-promised" type="date" value={promised} onChange={(e) => setPromised(e.target.value)} />
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={mutation.isPending}>
+              Save
+            </Button>
+            <Button type="button" variant="outline" onClick={onDone}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
   )
 }

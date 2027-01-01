@@ -143,6 +143,34 @@ model Organization {
   sustainabilityProfile      OrganizationSustainabilityProfile?
   sustainabilityRequestsSent SupplierSustainabilityRequest[]
 
+  // --- International commercial documents ---
+  // The organization's own details as a seller/buyer on printed documents
+  // (purchase orders, sales invoices, contracts). All optional.
+  legalName           String?
+  city                String?
+  postalCode          String?
+  website             String?
+  documentLocale      String? // BCP-47 locale for dates/numbers on documents, e.g. "en-GB", "fr-FR"
+  defaultPaymentTerms String? // payment-terms code, see lib/commerce.ts
+  bankName            String?
+  bankAccountName     String?
+  bankAccountNumber   String?
+  bankIban            String?
+  bankSwiftCode       String?
+  bankCountry         String?
+  documentFooter      String? // printed at the bottom of every generated document
+
+  taxRates         TaxRate[]
+  exchangeRates    ExchangeRate[]
+  supplierPayments SupplierPayment[]
+  customers        Customer[]
+  salesOrders      SalesOrder[]
+  salesInvoices    SalesInvoice[]
+  customerPayments CustomerPayment[]
+  supplierSites    SupplierSite[]
+  productSources   ProductSource[]
+  supplierLinks    SupplierLink[]
+
   @@map("organizations")
 }
 
@@ -485,6 +513,17 @@ model Supplier {
   // instead (one org, one set of real practices, not one per buyer).
   sustainabilityRequests SupplierSustainabilityRequest[]
 
+  // Supply chain mapping — physical sites, which products come from where,
+  // and the sub-tier suppliers behind this supplier (see lib/supply-network.ts).
+  sites            SupplierSite[]
+  productSources   ProductSource[]
+  subSupplierLinks SupplierLink[]  @relation("SupplierLinkBuyer")
+  suppliesToLinks  SupplierLink[]  @relation("SupplierLinkSubSupplier")
+
+  // Payment terms agreed with this supplier (code from lib/commerce.ts)
+  paymentTerms String?
+  bankIban     String?
+
   @@unique([orgId, name])
   @@index([orgId, status])
   @@index([linkedOrgId])
@@ -626,6 +665,10 @@ model Product {
   stockReservations       StockReservation[]
   customsDeclarationLines CustomsDeclarationLine[]
   marketplaceListings     MarketplaceListing[]
+  contractItems           ContractItem[]
+  productSources          ProductSource[]
+  salesOrderLines         SalesOrderLine[]
+  salesInvoiceLines       SalesInvoiceLine[]
 
   @@unique([orgId, sku])
   @@index([orgId, status])
@@ -947,6 +990,29 @@ model PurchaseOrder {
   createdAt DateTime            @default(now())
   updatedAt DateTime            @updatedAt
 
+  // --- International purchase order details (all optional) ---
+  orderDate             DateTime?
+  requestedDeliveryDate DateTime?
+  promisedDeliveryDate  DateTime? // date the supplier committed to when acknowledging
+  deliveryWarehouseId   String?
+  deliveryWarehouse     Warehouse? @relation("PurchaseOrderDeliveryWarehouse", fields: [deliveryWarehouseId], references: [id])
+  deliveryAddress       String?
+  incotermLocation      String? // named place for the Incoterm, e.g. "FOB Shanghai"
+  paymentTerms          String? // code from lib/commerce.ts PAYMENT_TERMS
+  buyerContactName      String?
+  buyerContactEmail     String?
+  supplierReference     String? // supplier's quote / sales order number
+  contractId            String?
+  contract              Contract?  @relation(fields: [contractId], references: [id])
+  revision              Int        @default(0) // bumped every time an issued PO is amended
+  sentAt                DateTime?
+  acknowledgedAt        DateTime?
+  acknowledgementRef    String?
+  shippingCost          Decimal?   @db.Decimal(14, 2)
+  exchangeRate          Decimal?   @db.Decimal(18, 8) // 1 unit of `currency` in the organization's base currency, fixed at order time
+  notes                 String?
+  termsAndConditions    String?
+
   lines         POLine[]
   goodsReceipts GoodsReceipt[]
   invoices      SupplierInvoice[]
@@ -970,6 +1036,11 @@ model POLine {
   qty         Decimal  @db.Decimal(14, 4)
   unitPrice   Decimal  @db.Decimal(14, 4)
   receivedQty Decimal  @default(0) @db.Decimal(14, 4)
+
+  uom             String?
+  discountPercent Decimal?  @db.Decimal(6, 3)
+  taxRatePercent  Decimal?  @db.Decimal(6, 3)
+  requestedDate   DateTime?
 
   goodsReceiptLines       GoodsReceiptLine[]
   invoiceLines            SupplierInvoiceLine[]
@@ -1024,7 +1095,9 @@ enum SupplierInvoiceStatus {
   PENDING
   MATCHED
   MISMATCHED
+  PARTIALLY_PAID
   PAID
+  CANCELLED
 }
 
 model SupplierInvoice {
@@ -1046,7 +1119,34 @@ model SupplierInvoice {
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
 
-  lines SupplierInvoiceLine[]
+  // --- International invoice details (all optional) ---
+  // `amount` is the invoice total including tax; the amount actually payable
+  // is amount - withholdingTaxAmount (see lib/commerce.ts).
+  type                  String            @default("INVOICE") // INVOICE | CREDIT_NOTE
+  creditedInvoiceId     String?
+  creditedInvoice       SupplierInvoice?  @relation("SupplierCreditNotes", fields: [creditedInvoiceId], references: [id])
+  creditNotes           SupplierInvoice[] @relation("SupplierCreditNotes")
+  invoiceDate           DateTime?
+  receivedDate          DateTime?
+  supplyDate            DateTime? // tax point / date of supply
+  paymentTerms          String?
+  supplierTaxId         String?
+  buyerTaxId            String?
+  subtotal              Decimal?          @db.Decimal(14, 2)
+  discountAmount        Decimal?          @db.Decimal(14, 2)
+  taxAmount             Decimal?          @db.Decimal(14, 2)
+  shippingAmount        Decimal?          @db.Decimal(14, 2)
+  withholdingTaxPercent Decimal?          @db.Decimal(6, 3)
+  withholdingTaxAmount  Decimal?          @db.Decimal(14, 2)
+  exchangeRate          Decimal?          @db.Decimal(18, 8)
+  amountPaid            Decimal           @default(0) @db.Decimal(14, 2)
+  paidAt                DateTime?
+  fileUrl               String?
+  fileName              String?
+  notes                 String?
+
+  lines    SupplierInvoiceLine[]
+  payments SupplierPayment[]
 
   @@unique([orgId, invoiceNumber])
   @@index([orgId, status])
@@ -1063,8 +1163,73 @@ model SupplierInvoiceLine {
   qty       Decimal @db.Decimal(14, 4)
   unitPrice Decimal @db.Decimal(14, 4)
 
+  description     String?
+  uom             String?
+  discountPercent Decimal? @db.Decimal(6, 3)
+  taxRatePercent  Decimal? @db.Decimal(6, 3)
+
   @@index([invoiceId])
   @@map("supplier_invoice_lines")
+}
+
+/// A payment made against a supplier invoice. Several partial payments are
+/// allowed; SupplierInvoice.amountPaid is kept as their sum.
+model SupplierPayment {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  invoiceId String
+  invoice   SupplierInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  amount         Decimal  @db.Decimal(14, 2)
+  currency       String
+  paidAt         DateTime
+  method         String // see PAYMENT_METHODS in lib/commerce.ts
+  reference      String?
+  exchangeRate   Decimal? @db.Decimal(18, 8)
+  notes          String?
+  recordedByName String?
+  createdAt      DateTime @default(now())
+
+  @@index([orgId, invoiceId])
+  @@map("supplier_payments")
+}
+
+/// Tax rates the organization uses on documents (VAT, GST, withholding...).
+model TaxRate {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name        String // "VAT 18%"
+  country     String?
+  type        String // VAT | GST | SALES_TAX | EXCISE | WITHHOLDING
+  ratePercent Decimal  @db.Decimal(6, 3)
+  isDefault   Boolean  @default(false)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([orgId])
+  @@map("tax_rates")
+}
+
+/// Exchange rate history: 1 unit of `currency` = `rate` units of `baseCurrency`.
+model ExchangeRate {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  currency     String
+  baseCurrency String
+  rate         Decimal  @db.Decimal(18, 8)
+  rateDate     DateTime @db.Date
+  source       String   @default("MANUAL") // MANUAL | ECB
+  createdAt    DateTime @default(now())
+
+  @@unique([orgId, currency, baseCurrency, rateDate])
+  @@index([orgId, currency])
+  @@map("exchange_rates")
 }
 
 enum ContractStatus {
@@ -1093,9 +1258,349 @@ model Contract {
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
+  // --- International contract details (all optional) ---
+  contractNumber         String?
+  ownerName              String? // internal contract owner
+  paymentTerms           String?
+  incoterm               String?
+  incotermLocation       String?
+  governingLaw           String? // e.g. "Laws of England and Wales"
+  jurisdiction           String? // courts with jurisdiction
+  disputeResolution      String? // e.g. "ICC arbitration, seat: Paris, language: English"
+  autoRenew              Boolean   @default(false)
+  renewalTermMonths      Int?
+  noticePeriodDays       Int?
+  priceAdjustment        String? // price review / indexation clause
+  liabilityCap           Decimal?  @db.Decimal(14, 2)
+  penaltyClause          String? // liquidated damages / late delivery penalties
+  serviceLevels          String? // SLAs / KPIs
+  buyerSignatoryName     String?
+  buyerSignatoryTitle    String?
+  supplierSignatoryName  String?
+  supplierSignatoryTitle String?
+  signedAt               DateTime?
+  documentUrl            String?
+  documentName           String?
+  version                Int       @default(1)
+  renewalAlertSentAt     DateTime?
+
+  items          ContractItem[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([orgId, contractNumber])
   @@index([orgId, status])
   @@index([orgId, endDate])
   @@map("contracts")
+}
+
+/// Agreed price list line on a contract. Purchase orders for the same product
+/// are checked against it.
+model ContractItem {
+  id         String   @id @default(cuid())
+  contractId String
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  productId    String?
+  product      Product? @relation(fields: [productId], references: [id])
+  description  String
+  unitPrice    Decimal  @db.Decimal(14, 4)
+  uom          String?
+  minQty       Decimal? @db.Decimal(14, 4)
+  maxQty       Decimal? @db.Decimal(14, 4)
+  leadTimeDays Int?
+
+  @@index([contractId])
+  @@index([productId])
+  @@map("contract_items")
+}
+
+// ---------------------------------------------------------------------------
+// Sales — customers, sales orders, sales invoices
+// ---------------------------------------------------------------------------
+
+model Customer {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  code            String?
+  name            String
+  legalName       String?
+  country         String
+  city            String?
+  address         String?
+  postalCode      String?
+  shippingAddress String?
+  taxId           String?
+  email           String?
+  phone           String?
+  website         String?
+  contactName     String?
+  currency        String?
+  paymentTerms    String?
+  incoterm        String?
+  creditLimit     Decimal? @db.Decimal(14, 2)
+  latitude        Float?
+  longitude       Float?
+  status          String   @default("ACTIVE") // ACTIVE | ON_HOLD | INACTIVE
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  salesOrders   SalesOrder[]
+  salesInvoices SalesInvoice[]
+
+  @@unique([orgId, name])
+  @@index([orgId, status])
+  @@map("customers")
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  CONFIRMED
+  SHIPPED
+  INVOICED
+  CANCELLED
+}
+
+model SalesOrder {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  orderNumber String
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id])
+
+  customerReference     String? // the customer's own PO number
+  status                SalesOrderStatus @default(DRAFT)
+  orderDate             DateTime         @default(now())
+  requestedDeliveryDate DateTime?
+  currency              String           @default("USD")
+  exchangeRate          Decimal?         @db.Decimal(18, 8)
+  incoterm              String?
+  incotermLocation      String?
+  paymentTerms          String?
+  shipFromWarehouseId   String?
+  shipFromWarehouse     Warehouse?       @relation("SalesOrderShipFrom", fields: [shipFromWarehouseId], references: [id])
+  shippingAddress       String?
+  shippingCost          Decimal?         @db.Decimal(14, 2)
+  notes                 String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  lines    SalesOrderLine[]
+  invoices SalesInvoice[]
+
+  @@unique([orgId, orderNumber])
+  @@index([orgId, status])
+  @@map("sales_orders")
+}
+
+model SalesOrderLine {
+  id           String     @id @default(cuid())
+  salesOrderId String
+  salesOrder   SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+
+  productId       String?
+  product         Product? @relation(fields: [productId], references: [id])
+  description     String
+  qty             Decimal  @db.Decimal(14, 4)
+  uom             String?
+  unitPrice       Decimal  @db.Decimal(14, 4)
+  discountPercent Decimal? @db.Decimal(6, 3)
+  taxRatePercent  Decimal? @db.Decimal(6, 3)
+  hsCode          String?
+  countryOfOrigin String?
+
+  @@index([salesOrderId])
+  @@map("sales_order_lines")
+}
+
+enum SalesInvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+model SalesInvoice {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  invoiceNumber String
+  type          String @default("INVOICE") // INVOICE | PROFORMA | CREDIT_NOTE
+
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+
+  salesOrderId String?
+  salesOrder   SalesOrder? @relation(fields: [salesOrderId], references: [id])
+
+  creditedInvoiceId String?
+  creditedInvoice   SalesInvoice?  @relation("SalesCreditNotes", fields: [creditedInvoiceId], references: [id])
+  creditNotes       SalesInvoice[] @relation("SalesCreditNotes")
+
+  status            SalesInvoiceStatus @default(DRAFT)
+  issueDate         DateTime           @default(now())
+  supplyDate        DateTime?
+  dueDate           DateTime?
+  currency          String             @default("USD")
+  exchangeRate      Decimal?           @db.Decimal(18, 8)
+  paymentTerms      String?
+  incoterm          String?
+  incotermLocation  String?
+  customerReference String?
+  subtotal          Decimal            @default(0) @db.Decimal(14, 2)
+  discountAmount    Decimal            @default(0) @db.Decimal(14, 2)
+  taxAmount         Decimal            @default(0) @db.Decimal(14, 2)
+  shippingAmount    Decimal            @default(0) @db.Decimal(14, 2)
+  total             Decimal            @default(0) @db.Decimal(14, 2)
+  amountPaid        Decimal            @default(0) @db.Decimal(14, 2)
+  sellerTaxId       String?
+  buyerTaxId        String?
+  notes             String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  lines    SalesInvoiceLine[]
+  payments CustomerPayment[]
+
+  @@unique([orgId, invoiceNumber])
+  @@index([orgId, status])
+  @@index([orgId, customerId])
+  @@map("sales_invoices")
+}
+
+model SalesInvoiceLine {
+  id        String       @id @default(cuid())
+  invoiceId String
+  invoice   SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  productId       String?
+  product         Product? @relation(fields: [productId], references: [id])
+  description     String
+  qty             Decimal  @db.Decimal(14, 4)
+  uom             String?
+  unitPrice       Decimal  @db.Decimal(14, 4)
+  discountPercent Decimal? @db.Decimal(6, 3)
+  taxRatePercent  Decimal? @db.Decimal(6, 3)
+  hsCode          String?
+  countryOfOrigin String?
+
+  @@index([invoiceId])
+  @@map("sales_invoice_lines")
+}
+
+model CustomerPayment {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  invoiceId String
+  invoice   SalesInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  amount         Decimal  @db.Decimal(14, 2)
+  currency       String
+  paidAt         DateTime
+  method         String
+  reference      String?
+  exchangeRate   Decimal? @db.Decimal(18, 8)
+  notes          String?
+  recordedByName String?
+  createdAt      DateTime @default(now())
+
+  @@index([orgId, invoiceId])
+  @@map("customer_payments")
+}
+
+// ---------------------------------------------------------------------------
+// Supply chain mapping — supplier sites, product sourcing, sub-tier links
+// ---------------------------------------------------------------------------
+
+/// A physical location of a supplier: factory, warehouse, farm, mine...
+model SupplierSite {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  name              String
+  type              String // see SITE_TYPES in lib/supply-network.ts
+  country           String
+  city              String?
+  address           String?
+  latitude          Float?
+  longitude         Float?
+  locationPrecision String? // "address" | "city" | "country"
+  capacity          String?
+  employees         Int?
+  certifications    String?
+  isPrimary         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  productSources ProductSource[]
+
+  @@index([orgId, supplierId])
+  @@map("supplier_sites")
+}
+
+/// Which supplier (and optionally which of its sites) supplies a product.
+model ProductSource {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  productId  String
+  product    Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  supplierId String
+  supplier   Supplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  siteId     String?
+  site       SupplierSite? @relation(fields: [siteId], references: [id], onDelete: SetNull)
+
+  isPreferred     Boolean  @default(false)
+  sharePercent    Decimal? @db.Decimal(5, 2) // share of this product's volume
+  unitPrice       Decimal? @db.Decimal(14, 4)
+  currency        String?
+  leadTimeDays    Int?
+  moq             Decimal? @db.Decimal(14, 4)
+  supplierSku     String?
+  countryOfOrigin String?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([orgId, productId])
+  @@index([orgId, supplierId])
+  @@map("product_sources")
+}
+
+/// Sub-tier relationship: `subSupplier` supplies `supplier`. Chains of these
+/// give tier 2, tier 3... suppliers behind a direct (tier 1) supplier.
+model SupplierLink {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  supplierId    String
+  supplier      Supplier @relation("SupplierLinkBuyer", fields: [supplierId], references: [id], onDelete: Cascade)
+  subSupplierId String
+  subSupplier   Supplier @relation("SupplierLinkSubSupplier", fields: [subSupplierId], references: [id], onDelete: Cascade)
+
+  material     String? // what the sub-supplier provides
+  criticality  String   @default("MEDIUM") // LOW | MEDIUM | HIGH
+  sharePercent Decimal? @db.Decimal(5, 2)
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  @@unique([supplierId, subSupplierId])
+  @@index([orgId])
+  @@map("supplier_links")
 }
 
 // ---------------------------------------------------------------------------
@@ -1540,6 +2045,8 @@ model Warehouse {
   stockReservations               StockReservation[]
   contacts                        WarehouseContact[]
   sensorReadings                  SensorReading[]
+  purchaseOrdersDelivered         PurchaseOrder[]        @relation("PurchaseOrderDeliveryWarehouse")
+  salesOrdersShipped              SalesOrder[]           @relation("SalesOrderShipFrom")
   createdAt                       DateTime               @default(now())
 
   @@unique([orgId, name])
@@ -2092,12 +2599,12 @@ model Equipment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  workOrders   MaintenanceWorkOrder[]
-  downtimeLogs DowntimeLog[]
+  workOrders     MaintenanceWorkOrder[]
+  downtimeLogs   DowntimeLog[]
   sensorReadings SensorReading[]
-  plans        MaintenancePlan[]
-  inspections  EquipmentInspection[]
-  requests     MaintenanceRequest[]
+  plans          MaintenancePlan[]
+  inspections    EquipmentInspection[]
+  requests       MaintenanceRequest[]
 
   @@unique([orgId, assetNumber])
   @@index([orgId])

@@ -1,4 +1,7 @@
 import { Suspense } from "react"
+import Link from "next/link"
+import { Plus } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 import { PageHeader } from "@/components/dashboard/page-header"
 import { ErrorBoundary } from "@/components/error-boundary"
@@ -11,6 +14,11 @@ export default function PurchaseOrdersPage() {
       <PageHeader
         title="Procurement"
         breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }, { label: "Procurement" }, { label: "Purchase Orders" }]}
+        actions={
+          <Button render={<Link href="/dashboard/procurement/purchase-orders/new" />} nativeButton={false}>
+            <Plus className="size-4" /> New purchase order
+          </Button>
+        }
       />
       <div className="p-4 md:p-6">
         <ErrorBoundary>

@@ -10,6 +10,9 @@ import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useCompanyProfile, useUpdateCompanyProfile } from "@/hooks/use-organization"
+import { DOCUMENT_LOCALES } from "@/lib/validations/organization"
+import { CURRENCIES, PAYMENT_TERMS } from "@/lib/commerce"
+import { FormSection, SelectField, TextAreaField, TextField } from "@/components/forms/fields"
 
 export function CompanyProfileForm() {
   const { data: profile } = useCompanyProfile()
@@ -25,6 +28,20 @@ export function CompanyProfileForm() {
       phone: profile.phone ?? "",
       email: profile.email ?? "",
       taxId: profile.taxId ?? "",
+      legalName: profile.legalName ?? "",
+      city: profile.city ?? "",
+      postalCode: profile.postalCode ?? "",
+      website: profile.website ?? "",
+      currency: profile.currency ?? "USD",
+      documentLocale: profile.documentLocale ?? "",
+      defaultPaymentTerms: profile.defaultPaymentTerms ?? "",
+      bankName: profile.bankName ?? "",
+      bankAccountName: profile.bankAccountName ?? "",
+      bankAccountNumber: profile.bankAccountNumber ?? "",
+      bankIban: profile.bankIban ?? "",
+      bankSwiftCode: profile.bankSwiftCode ?? "",
+      bankCountry: profile.bankCountry ?? "",
+      documentFooter: profile.documentFooter ?? "",
     },
   })
 
@@ -129,6 +146,61 @@ export function CompanyProfileForm() {
                 )}
               />
             </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">International documents &amp; banking</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <p className="text-xs text-ink-faint">
+              Printed on purchase orders, sales invoices and contracts you send to partners abroad. The base currency is what
+              reports convert foreign-currency documents into.
+            </p>
+            <FormSection title="Legal identity">
+              <TextField control={form.control} name="legalName" label="Registered legal name" placeholder="e.g. Acme Trading Ltd" />
+              <TextField control={form.control} name="city" label="City" />
+              <TextField control={form.control} name="postalCode" label="Postal code" />
+              <TextField control={form.control} name="website" label="Website" type="url" />
+            </FormSection>
+            <FormSection title="Defaults">
+              <SelectField
+                control={form.control}
+                name="currency"
+                label="Base currency"
+                allowEmpty={false}
+                options={CURRENCIES.map((c) => ({ value: c, label: c }))}
+              />
+              <SelectField
+                control={form.control}
+                name="defaultPaymentTerms"
+                label="Default payment terms"
+                options={PAYMENT_TERMS.map((t) => ({ value: t.code, label: t.label }))}
+              />
+              <SelectField
+                control={form.control}
+                name="documentLocale"
+                label="Date & number format on documents"
+                emptyLabel="English (UK)"
+                options={DOCUMENT_LOCALES.map((l) => ({ value: l.value, label: l.label }))}
+              />
+            </FormSection>
+            <FormSection title="Bank details for receiving payment" description="Printed on your sales invoices.">
+              <TextField control={form.control} name="bankName" label="Bank name" />
+              <TextField control={form.control} name="bankAccountName" label="Account name" />
+              <TextField control={form.control} name="bankAccountNumber" label="Account number" />
+              <TextField control={form.control} name="bankIban" label="IBAN" />
+              <TextField control={form.control} name="bankSwiftCode" label="SWIFT / BIC" />
+              <TextField control={form.control} name="bankCountry" label="Bank country" />
+            </FormSection>
+            <TextAreaField
+              control={form.control}
+              name="documentFooter"
+              label="Document footer"
+              rows={2}
+              placeholder="e.g. Registered in England No. 01234567 · VAT GB123456789"
+            />
           </CardContent>
         </Card>
 

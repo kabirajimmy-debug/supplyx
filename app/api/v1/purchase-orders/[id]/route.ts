@@ -4,6 +4,7 @@ import { tenantDb } from "@/lib/tenant-db"
 import { invalidateTag } from "@/lib/cache"
 import { logAudit } from "@/lib/audit"
 import { purchaseOrderSchema } from "@/lib/validations/purchase-order"
+import { checkContractPrices, poHeaderData, poLinesData, resolvePoExchangeRate } from "@/lib/purchase-orders"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -15,10 +16,22 @@ export const GET = withApiErrors(async (_request: NextRequest, { params }: Param
   const po = await db.purchaseOrder.findUnique({
     where: { id },
     include: {
-      supplier: { select: { id: true, name: true, country: true } },
-      lines: { include: { product: { select: { name: true, sku: true } } } },
+      supplier: {
+        select: {
+          id: true,
+          name: true,
+          country: true,
+          address: true,
+          taxId: true,
+          website: true,
+          contacts: { where: { isPrimary: true }, select: { name: true, email: true, phone: true }, take: 1 },
+        },
+      },
+      lines: { include: { product: { select: { name: true, sku: true, hsCode: true, countryOfOrigin: true } } } },
       goodsReceipts: { include: { lines: true, receivedBy: { select: { name: true } } } },
-      invoices: true,
+      invoices: { select: { id: true, invoiceNumber: true, amount: true, currency: true, status: true, type: true, dueDate: true } },
+      deliveryWarehouse: { select: { id: true, name: true, address: true, city: true, country: true } },
+      contract: { select: { id: true, title: true, contractNumber: true } },
     },
   })
 
@@ -30,11 +43,13 @@ export const GET = withApiErrors(async (_request: NextRequest, { params }: Param
     orderBy: { createdAt: "desc" },
   })
 
-  return NextResponse.json({ ...po, approval })
+  const contractChecks = await checkContractPrices(orgId, po)
+
+  return NextResponse.json({ ...po, approval, contractChecks })
 })
 
 export const PATCH = withApiErrors(async (request: NextRequest, { params }: Params) => {
-  const { orgId, user } = await requireApiSession()
+  const { orgId, user, org } = await requireApiSession()
   const { id } = await params
   const body = await request.json()
   const data = purchaseOrderSchema.parse(body)
@@ -49,19 +64,11 @@ export const PATCH = withApiErrors(async (request: NextRequest, { params }: Para
   const po = await db.purchaseOrder.update({
     where: { id },
     data: {
-      supplierId: data.supplierId,
-      incoterms: data.incoterms,
-      currency: data.currency,
-      isBlanket: data.isBlanket,
-      lines: {
-        deleteMany: {},
-        create: data.lines.map((line) => ({
-          productId: line.productId || null,
-          description: line.description,
-          qty: line.qty,
-          unitPrice: line.unitPrice,
-        })),
-      },
+      ...poHeaderData(data),
+      exchangeRate: await resolvePoExchangeRate(orgId, org.currency, data),
+      // A PO that has already left draft is a formal amendment: bump its revision.
+      ...(before.status !== "DRAFT" ? { revision: { increment: 1 } } : {}),
+      lines: { deleteMany: {}, create: poLinesData(data.lines) },
     },
     include: { lines: true },
   })

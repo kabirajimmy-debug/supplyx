@@ -76,6 +76,16 @@ const TENANT_SCOPED_MODELS: Record<string, { field: string; allowNullOrg?: boole
   SupplierIntelligenceRecord: { field: "orgId" },
   ApiKey: { field: "orgId" },
   SensorReading: { field: "orgId" },
+  SupplierPayment: { field: "orgId" },
+  TaxRate: { field: "orgId" },
+  ExchangeRate: { field: "orgId" },
+  Customer: { field: "orgId" },
+  SalesOrder: { field: "orgId" },
+  SalesInvoice: { field: "orgId" },
+  CustomerPayment: { field: "orgId" },
+  SupplierSite: { field: "orgId" },
+  ProductSource: { field: "orgId" },
+  SupplierLink: { field: "orgId" },
 }
 
 // SupplierContact/SupplierDocument/SupplierCertification carry no orgId of
