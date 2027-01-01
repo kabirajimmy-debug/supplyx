@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma"
 import { sendResetPasswordEmail, sendVerificationEmail } from "@/lib/email"
 import { SYSTEM_ROLE_ORG_ADMIN } from "@/lib/rbac"
 import { OPSVISION_PROVIDER, opsvisionApiUrl, opsvisionConfigured, opsvisionUrl } from "@/lib/opsvision-config"
+import { trialStart } from "@/lib/trial"
 
 function slugify(input: string) {
   return (
@@ -92,18 +93,16 @@ export const auth = betterAuth({
             throw new Error(`Seeded system role "${SYSTEM_ROLE_ORG_ADMIN}" not found — run \`pnpm db:seed\` first.`)
           }
 
-          // Self-serve orgs land PENDING with no module access until a Super
-          // Admin approves them (lib/entitlements.ts's resolveOrgAccessState) —
-          // a real behavior change from instant full access, per the SaaS
-          // provisioning model. They're still assigned the platform's default
-          // plan immediately so entitlements exist the moment they're approved.
+          // Self-serve orgs start the same 2-day trial as every OPSVision app, on
+          // the platform's default plan. After it they subscribe on OPSVision,
+          // where the OPSVision Super Admin approves the payment (lib/trial.ts).
           const defaultPlan = await prisma.subscriptionPlan.findFirst({ where: { isDefault: true, isActive: true } })
 
           const org = await prisma.organization.create({
             data: {
               name: `${user.name ?? user.email.split("@")[0]}'s Organization`,
               slug: await uniqueOrgSlug(user.name ?? user.email.split("@")[0]),
-              status: "PENDING",
+              ...trialStart(),
               subscriptionPlanId: defaultPlan?.id,
             },
           })

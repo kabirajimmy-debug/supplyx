@@ -31,7 +31,7 @@ const RESTRICTED_STATUSES: OrganizationStatus[] = ["SUSPENDED", "CANCELLED", "EX
 
 /**
  * Whether an org currently allows normal app access at all (independent of per-module entitlements).
- * Organizations that pay on OPSVision are also restricted once OPSVision's paid-until date passes.
+ * Access ends on opsAccessUntil: OPSVision's paid-until date, or the end of a 2-day trial (lib/trial.ts).
  */
 export function resolveOrgAccessState(
   status: OrganizationStatus,
@@ -46,6 +46,9 @@ export function resolveOrgAccessState(
 
 /** The message shown to a restricted org. */
 export function restrictedMessage(org: { status: OrganizationStatus; opsTenantId?: string | null; opsAccessUntil?: Date | null }): string {
+  if (org.status === "TRIAL" && !org.opsTenantId && org.opsAccessUntil && org.opsAccessUntil <= new Date()) {
+    return "Your free trial has ended. Subscribe on OPSVision (ops-vision.com) to keep using SupplyX."
+  }
   const status = ACCESS_RESTRICTED_MESSAGES[org.status]
   if (status) return status
   if (org.opsTenantId && org.opsAccessUntil && org.opsAccessUntil <= new Date()) {

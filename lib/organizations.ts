@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma"
 import { logAudit } from "@/lib/audit"
 import { sendOrgInviteEmail } from "@/lib/email"
 import { SYSTEM_ROLE_ORG_ADMIN } from "@/lib/rbac"
+import { trialStart } from "@/lib/trial"
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 
@@ -104,7 +105,7 @@ export interface CreateOrganizationInput {
 
 /**
  * Super-Admin-initiated provisioning: creating an org this way is itself the
- * approval (unlike self-serve signup, which lands PENDING — see
+ * approval (self-serve signup starts a 2-day trial instead — see
  * lib/auth.ts's databaseHooks). Creates the org, its first Org Admin (via
  * inviteOrgUser), and audits both.
  */
@@ -122,7 +123,8 @@ export async function createOrganization(input: CreateOrganizationInput, created
       email: input.email,
       taxId: input.taxId,
       currency: input.currency ?? "USD",
-      status: input.status,
+      // A trial created here lasts the same 2 days as a self-serve one.
+      ...(input.status === "TRIAL" ? trialStart() : { status: input.status }),
       subscriptionPlanId: input.subscriptionPlanId,
     },
   })
