@@ -1,8 +1,9 @@
 import type { PdfDoc } from "@/lib/commercial-documents"
 import { orgBankLines, orgParty } from "@/lib/commercial-documents"
-import { documentTotals, formatDate, paymentTermsLabel } from "@/lib/commerce"
+import { documentTotals, formatDate, formatMoney, paymentTermsLabel } from "@/lib/commerce"
 import type { CompanyProfile } from "@/hooks/use-organization"
 import type { PurchaseOrderDetail } from "@/hooks/use-purchase-orders"
+import type { ContractDetail } from "@/hooks/use-contracts"
 
 const n = (v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? null : Number(v))
 
@@ -78,6 +79,78 @@ export function purchaseOrderPdfDoc(po: PurchaseOrderDetail, org: CompanyProfile
     signatures: [
       { label: "Authorised by (buyer)", name: po.buyerContactName },
       { label: "Accepted by (supplier)" },
+    ],
+    footer: org.documentFooter,
+  }
+}
+
+const CONTRACT_TYPE_LABELS: Record<string, string> = {
+  framework: "Framework agreement",
+  purchase: "Purchase contract",
+  service: "Service contract",
+}
+
+export function contractPdfDoc(c: ContractDetail, org: CompanyProfile): PdfDoc {
+  const locale = org.documentLocale
+  const money = (v: string | number | null) => (v === null ? null : formatMoney(v, c.currency ?? "USD", locale))
+  const renewal = c.autoRenew
+    ? `Renews automatically for ${c.renewalTermMonths ?? 12} months unless either party gives ${c.noticePeriodDays ?? 30} days' written notice before the end date.`
+    : c.noticePeriodDays
+      ? `Either party may terminate with ${c.noticePeriodDays} days' written notice.`
+      : null
+  const priceList = c.items.length
+    ? c.items
+        .map((i) => {
+          const range = [i.minQty ? `min ${Number(i.minQty)}` : null, i.maxQty ? `max ${Number(i.maxQty)}` : null].filter(Boolean).join(", ")
+          return `• ${i.product?.sku ? `${i.product.sku} ` : ""}${i.description}: ${money(i.unitPrice)} per ${i.uom ?? "unit"}${range ? ` (${range})` : ""}${i.leadTimeDays ? `, lead time ${i.leadTimeDays} days` : ""}`
+        })
+        .join("\n")
+    : null
+
+  return {
+    title: "CONTRACT",
+    number: c.version > 1 ? `${c.contractNumber ?? c.title} v${c.version}` : (c.contractNumber ?? c.title),
+    subtitle: `${CONTRACT_TYPE_LABELS[c.type] ?? c.type} · ${c.title}`,
+    watermark: c.status === "DRAFT" ? "DRAFT" : c.status === "TERMINATED" ? "TERMINATED" : null,
+    locale,
+    currency: c.currency ?? "USD",
+    issuer: orgParty(org),
+    counterpartyLabel: "Between (buyer)",
+    counterparty: orgParty(org),
+    extraParty: {
+      label: "And (supplier)",
+      party: {
+        name: c.supplier.name,
+        lines: [c.supplier.address, c.supplier.country, c.supplier.taxId ? `Tax ID: ${c.supplier.taxId}` : null],
+      },
+    },
+    meta: [
+      { label: "Effective from", value: formatDate(c.startDate, locale) },
+      { label: "Until", value: formatDate(c.endDate, locale) },
+      { label: "Contract value", value: money(c.value) },
+      { label: "Payment terms", value: paymentTermsLabel(c.paymentTerms) },
+      { label: "Incoterms", value: incotermText(c.incoterm, c.incotermLocation) },
+      { label: "Liability cap", value: money(c.liabilityCap) },
+      { label: "Governing law", value: c.governingLaw },
+      { label: "Contract owner", value: c.ownerName },
+    ],
+    sections: [
+      { title: "1. Scope and terms", body: c.terms },
+      { title: "2. Agreed prices", body: priceList },
+      { title: "3. Price adjustment", body: c.priceAdjustment },
+      { title: "4. Service levels", body: c.serviceLevels },
+      { title: "5. Penalties and liquidated damages", body: c.penaltyClause },
+      { title: "6. Term, renewal and termination", body: renewal },
+      {
+        title: "7. Governing law and disputes",
+        body: [c.governingLaw && `This contract is governed by ${c.governingLaw}.`, c.jurisdiction && `Jurisdiction: ${c.jurisdiction}.`, c.disputeResolution && `Disputes: ${c.disputeResolution}.`]
+          .filter(Boolean)
+          .join(" ") || null,
+      },
+    ],
+    signatures: [
+      { label: `For ${org.legalName || org.name}`, name: c.buyerSignatoryName, title: c.buyerSignatoryTitle },
+      { label: `For ${c.supplier.name}`, name: c.supplierSignatoryName, title: c.supplierSignatoryTitle },
     ],
     footer: org.documentFooter,
   }

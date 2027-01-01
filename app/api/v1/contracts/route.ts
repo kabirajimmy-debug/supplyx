@@ -3,35 +3,34 @@ import { requireApiSession, withApiErrors } from "@/lib/api-auth"
 import { tenantDb } from "@/lib/tenant-db"
 import { logAudit } from "@/lib/audit"
 import { contractSchema } from "@/lib/validations/procurement"
+import { contractData, contractItemsData, contractNumberTaken, nextContractNumber } from "@/lib/contracts"
 
 export const GET = withApiErrors(async () => {
   const { orgId } = await requireApiSession()
   const db = tenantDb(orgId)
   const contracts = await db.contract.findMany({
     orderBy: { endDate: "asc" },
-    include: { supplier: { select: { name: true } } },
+    include: { supplier: { select: { name: true } }, _count: { select: { items: true, purchaseOrders: true } } },
   })
   return NextResponse.json({ contracts })
 })
 
 export const POST = withApiErrors(async (request: NextRequest) => {
   const { orgId, user } = await requireApiSession()
-  const body = await request.json()
-  const data = contractSchema.parse(body)
+  const data = contractSchema.parse(await request.json())
+
+  const contractNumber = data.contractNumber?.trim() || (await nextContractNumber(orgId))
+  const taken = await contractNumberTaken(orgId, contractNumber)
+  if (taken) return NextResponse.json({ error: taken }, { status: 409 })
 
   const db = tenantDb(orgId)
   const contract = await db.contract.create({
     data: {
       orgId,
-      supplierId: data.supplierId,
-      title: data.title,
-      type: data.type,
-      startDate: new Date(data.startDate),
-      endDate: new Date(data.endDate),
-      value: data.value,
-      currency: data.currency,
-      terms: data.terms,
-      status: "ACTIVE",
+      ...contractData(data),
+      contractNumber,
+      status: data.status ?? "ACTIVE",
+      items: { create: contractItemsData(data.items) },
     },
   })
 

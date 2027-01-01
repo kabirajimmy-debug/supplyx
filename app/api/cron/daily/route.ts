@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { GET as runBackup } from "@/app/api/cron/backup/route"
 import { GET as generatePmWorkOrders } from "@/app/api/cron/generate-pm-work-orders/route"
 import { GET as sendProactiveAlerts } from "@/app/api/cron/ai-proactive-alerts/route"
+import { GET as refreshExchangeRates } from "@/app/api/cron/exchange-rates/route"
+import { GET as processContracts } from "@/app/api/cron/contracts/route"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 300
@@ -16,11 +18,15 @@ export const maxDuration = 300
  *   1. backup                  encrypted database backup to object storage
  *   2. generate-pm-work-orders preventive-maintenance work orders that are due
  *   3. ai-proactive-alerts     notify users about critical / high risks
+ *   4. exchange-rates          European Central Bank reference rates
+ *   5. contracts               expiry warnings, auto-renewals, expiries
  */
 const TASKS = [
   { name: "backup", run: runBackup },
   { name: "generate-pm-work-orders", run: generatePmWorkOrders },
   { name: "ai-proactive-alerts", run: sendProactiveAlerts },
+  { name: "exchange-rates", run: refreshExchangeRates },
+  { name: "contracts", run: processContracts },
 ] as const
 
 export async function GET(request: NextRequest) {

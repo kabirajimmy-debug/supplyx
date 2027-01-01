@@ -83,16 +83,57 @@ export const quotationSchema = z.object({
 
 export type QuotationInput = z.infer<typeof quotationSchema>
 
-export const contractSchema = z.object({
-  supplierId: z.string().min(1, "Supplier is required"),
-  title: z.string().min(2, "Title is required"),
-  type: z.string(),
-  startDate: z.string().min(1, "Start date is required"),
-  endDate: z.string().min(1, "End date is required"),
-  value: z.number().nonnegative().optional(),
-  currency: z.string().optional(),
-  terms: z.string().optional(),
+export const contractItemSchema = z.object({
+  productId: z.string().optional(),
+  description: z.string().min(1, "Description is required"),
+  unitPrice: z.number().nonnegative(),
+  uom: z.string().optional(),
+  minQty: z.number().nonnegative().optional(),
+  maxQty: z.number().nonnegative().optional(),
+  leadTimeDays: z.number().int().nonnegative().optional(),
 })
+
+export const contractSchema = z
+  .object({
+    supplierId: z.string().min(1, "Supplier is required"),
+    title: z.string().min(2, "Title is required"),
+    type: z.string(),
+    startDate: z.string().min(1, "Start date is required"),
+    endDate: z.string().min(1, "End date is required"),
+    value: z.number().nonnegative().optional(),
+    currency: z.string().optional(),
+    terms: z.string().optional(),
+
+    // International contract details — all optional
+    status: z.enum(["DRAFT", "ACTIVE"]).optional(),
+    contractNumber: z.string().optional(),
+    ownerName: z.string().optional(),
+    paymentTerms: z.string().optional(),
+    incoterm: z.string().optional(),
+    incotermLocation: z.string().optional(),
+    governingLaw: z.string().optional(),
+    jurisdiction: z.string().optional(),
+    disputeResolution: z.string().optional(),
+    autoRenew: z.boolean().optional(),
+    renewalTermMonths: z.number().int().positive().max(120).optional(),
+    noticePeriodDays: z.number().int().nonnegative().max(3650).optional(),
+    priceAdjustment: z.string().optional(),
+    liabilityCap: z.number().nonnegative().optional(),
+    penaltyClause: z.string().optional(),
+    serviceLevels: z.string().optional(),
+    buyerSignatoryName: z.string().optional(),
+    buyerSignatoryTitle: z.string().optional(),
+    supplierSignatoryName: z.string().optional(),
+    supplierSignatoryTitle: z.string().optional(),
+    signedAt: z.string().optional(),
+    documentUrl: z.string().optional(),
+    documentName: z.string().optional(),
+    items: z.array(contractItemSchema).optional(),
+  })
+  .refine((d) => !d.startDate || !d.endDate || d.endDate >= d.startDate, {
+    message: "End date must be on or after the start date",
+    path: ["endDate"],
+  })
 
 export type ContractInput = z.infer<typeof contractSchema>
 

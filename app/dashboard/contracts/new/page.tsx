@@ -1,4 +1,7 @@
+import { Suspense } from "react"
 import { PageHeader } from "@/components/dashboard/page-header"
+import { ErrorBoundary } from "@/components/error-boundary"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ContractForm } from "@/components/procurement/contract-form"
 
 export default function NewContractPage() {
@@ -12,8 +15,12 @@ export default function NewContractPage() {
           { label: "New" },
         ]}
       />
-      <div className="mx-auto w-full max-w-3xl p-4 md:p-6">
-        <ContractForm />
+      <div className="p-4 md:p-6">
+        <ErrorBoundary>
+          <Suspense fallback={<Skeleton className="h-96 w-full" />}>
+            <ContractForm />
+          </Suspense>
+        </ErrorBoundary>
       </div>
     </div>
   )
