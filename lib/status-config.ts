@@ -176,3 +176,28 @@ export const CUSTOMS_DECLARATION_TYPE_CONFIG: Record<string, { label: string; to
   EXPORT: { label: "Export", tone: "brand" },
   TRANSIT: { label: "Transit", tone: "faint" },
 }
+
+export const SUPPLIER_INVOICE_STATUS_CONFIG: Record<string, { label: string; tone: StatusTone }> = {
+  PENDING: { label: "Pending", tone: "faint" },
+  MATCHED: { label: "Matched", tone: "info" },
+  MISMATCHED: { label: "Mismatch", tone: "danger" },
+  PARTIALLY_PAID: { label: "Partly paid", tone: "warning" },
+  PAID: { label: "Paid", tone: "success" },
+  CANCELLED: { label: "Cancelled", tone: "faint" },
+}
+
+export const SALES_ORDER_STATUS_CONFIG: Record<string, { label: string; tone: StatusTone }> = {
+  DRAFT: { label: "Draft", tone: "faint" },
+  CONFIRMED: { label: "Confirmed", tone: "info" },
+  SHIPPED: { label: "Shipped", tone: "brand" },
+  INVOICED: { label: "Invoiced", tone: "success" },
+  CANCELLED: { label: "Cancelled", tone: "faint" },
+}
+
+export const SALES_INVOICE_STATUS_CONFIG: Record<string, { label: string; tone: StatusTone }> = {
+  DRAFT: { label: "Draft", tone: "faint" },
+  ISSUED: { label: "Issued", tone: "info" },
+  PARTIALLY_PAID: { label: "Partly paid", tone: "warning" },
+  PAID: { label: "Paid", tone: "success" },
+  VOID: { label: "Void", tone: "faint" },
+}

@@ -12,6 +12,8 @@ import { useTaxRates } from "@/hooks/use-commerce"
 import { UNITS_OF_MEASURE, documentTotals, formatMoney, lineAmounts } from "@/lib/commerce"
 
 export interface LineValues {
+  /** Set on supplier-invoice lines copied from a PO line (kept hidden in the editor). */
+  poLineId?: string
   productId?: string
   description: string
   qty: number

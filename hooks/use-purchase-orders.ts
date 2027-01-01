@@ -22,6 +22,7 @@ export function usePurchaseOrder(id: string) {
 
 export interface PurchaseOrderListItem {
   id: string
+  supplierId: string
   poNumber: string
   status: string
   currency: string
@@ -49,7 +50,6 @@ export interface PurchaseOrderLineDetail {
 }
 
 export interface PurchaseOrderDetail extends Omit<PurchaseOrderListItem, "lines"> {
-  supplierId: string
   quotationId: string | null
   incoterms: string | null
   orderDate: string | null
