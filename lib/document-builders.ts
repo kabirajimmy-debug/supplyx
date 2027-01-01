@@ -4,6 +4,7 @@ import { documentTotals, formatDate, formatMoney, paymentTermsLabel } from "@/li
 import type { CompanyProfile } from "@/hooks/use-organization"
 import type { PurchaseOrderDetail } from "@/hooks/use-purchase-orders"
 import type { ContractDetail } from "@/hooks/use-contracts"
+import type { Customer, SalesInvoiceDetail, SalesLine, SalesOrderDetail } from "@/hooks/use-sales"
 
 const n = (v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? null : Number(v))
 
@@ -151,6 +152,106 @@ export function contractPdfDoc(c: ContractDetail, org: CompanyProfile): PdfDoc {
     signatures: [
       { label: `For ${org.legalName || org.name}`, name: c.buyerSignatoryName, title: c.buyerSignatoryTitle },
       { label: `For ${c.supplier.name}`, name: c.supplierSignatoryName, title: c.supplierSignatoryTitle },
+    ],
+    footer: org.documentFooter,
+  }
+}
+
+function customerParty(c: Customer) {
+  const cityLine = [c.postalCode, c.city].filter(Boolean).join(" ")
+  return {
+    name: c.legalName || c.name,
+    lines: [
+      c.address,
+      [cityLine, c.country].filter(Boolean).join(", ") || null,
+      c.taxId ? `Tax / VAT ID: ${c.taxId}` : null,
+      [c.contactName, c.email, c.phone].filter(Boolean).join(" · ") || null,
+    ],
+  }
+}
+
+function salesPdfLines(lines: SalesLine[]) {
+  return lines.map((l) => ({
+    description: l.description,
+    detail: [l.product?.sku ? `SKU ${l.product.sku}` : null, l.hsCode ? `HS ${l.hsCode}` : null, l.countryOfOrigin ? `Origin ${l.countryOfOrigin}` : null]
+      .filter(Boolean)
+      .join(" · "),
+    qty: Number(l.qty),
+    uom: l.uom,
+    unitPrice: Number(l.unitPrice),
+    discountPercent: n(l.discountPercent),
+    taxRatePercent: n(l.taxRatePercent),
+  }))
+}
+
+export function salesOrderPdfDoc(o: SalesOrderDetail, org: CompanyProfile): PdfDoc {
+  const locale = org.documentLocale
+  const lines = salesPdfLines(o.lines)
+  const shipTo = o.shippingAddress || o.customer.shippingAddress
+  return {
+    title: "ORDER CONFIRMATION",
+    number: o.orderNumber,
+    watermark: o.status === "DRAFT" ? "DRAFT" : o.status === "CANCELLED" ? "CANCELLED" : null,
+    locale,
+    currency: o.currency,
+    issuer: orgParty(org),
+    counterpartyLabel: "Customer",
+    counterparty: customerParty(o.customer),
+    extraParty: shipTo ? { label: "Deliver to", party: { name: o.customer.name, lines: [shipTo] } } : null,
+    meta: [
+      { label: "Order date", value: formatDate(o.orderDate, locale) },
+      { label: "Your order ref.", value: o.customerReference },
+      { label: "Delivery by", value: o.requestedDeliveryDate ? formatDate(o.requestedDeliveryDate, locale) : null },
+      { label: "Incoterms", value: incotermText(o.incoterm, o.incotermLocation) },
+      { label: "Payment terms", value: paymentTermsLabel(o.paymentTerms) },
+      { label: "Currency", value: o.currency },
+      { label: "Ships from", value: o.shipFromWarehouse ? [o.shipFromWarehouse.city, o.shipFromWarehouse.country].filter(Boolean).join(", ") || o.shipFromWarehouse.name : null },
+    ],
+    lines,
+    totals: documentTotals(lines, { shipping: o.shippingCost }),
+    sections: [{ title: "Notes", body: o.notes }],
+    footer: org.documentFooter,
+  }
+}
+
+const INVOICE_TITLES: Record<string, string> = { INVOICE: "TAX INVOICE", PROFORMA: "PROFORMA INVOICE", CREDIT_NOTE: "CREDIT NOTE" }
+
+export function salesInvoicePdfDoc(inv: SalesInvoiceDetail, org: CompanyProfile): PdfDoc {
+  const locale = org.documentLocale
+  const lines = salesPdfLines(inv.lines)
+  const shipTo = inv.salesOrder?.shippingAddress || inv.customer.shippingAddress
+  const rate = inv.exchangeRate ? Number(inv.exchangeRate) : null
+  return {
+    title: INVOICE_TITLES[inv.type] ?? "INVOICE",
+    number: inv.invoiceNumber,
+    subtitle: inv.creditedInvoice ? `Credits invoice ${inv.creditedInvoice.invoiceNumber}` : inv.type === "PROFORMA" ? "Not a demand for payment" : null,
+    watermark: inv.status === "DRAFT" ? "DRAFT" : inv.status === "VOID" ? "VOID" : inv.status === "PAID" ? "PAID" : null,
+    locale,
+    currency: inv.currency,
+    issuer: orgParty({ ...org, taxId: inv.sellerTaxId ?? org.taxId }),
+    counterpartyLabel: "Bill to",
+    counterparty: customerParty({ ...inv.customer, taxId: inv.buyerTaxId ?? inv.customer.taxId }),
+    extraParty: shipTo ? { label: "Ship to", party: { name: inv.customer.name, lines: [shipTo] } } : null,
+    meta: [
+      { label: "Invoice date", value: formatDate(inv.issueDate, locale) },
+      { label: "Date of supply", value: inv.supplyDate ? formatDate(inv.supplyDate, locale) : null },
+      { label: "Due date", value: inv.dueDate ? formatDate(inv.dueDate, locale) : null },
+      { label: "Payment terms", value: paymentTermsLabel(inv.paymentTerms) },
+      { label: "Your reference", value: inv.customerReference },
+      { label: "Our order", value: inv.salesOrder?.orderNumber },
+      { label: "Incoterms", value: incotermText(inv.incoterm, inv.incotermLocation) },
+      { label: "Currency", value: rate && rate !== 1 ? `${inv.currency} (1 = ${rate.toPrecision(6)} ${org.currency})` : inv.currency },
+    ],
+    lines,
+    totals: documentTotals(lines, { shipping: inv.shippingAmount }),
+    amountPaid: inv.type === "INVOICE" ? Number(inv.amountPaid) : undefined,
+    bank: inv.type === "CREDIT_NOTE" ? undefined : orgBankLines(org),
+    sections: [
+      { title: "Notes", body: inv.notes },
+      {
+        title: "Payment",
+        body: inv.type === "INVOICE" ? `Please quote ${inv.invoiceNumber} as the payment reference. Bank charges are for the payer's account.` : null,
+      },
     ],
     footer: org.documentFooter,
   }

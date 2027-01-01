@@ -1,0 +1,37 @@
+import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+import { requireApiSession, withApiErrors } from "@/lib/api-auth"
+import { tenantDb } from "@/lib/tenant-db"
+import { logAudit } from "@/lib/audit"
+import { refreshSalesInvoiceStatus } from "@/lib/sales"
+
+type Params = { params: Promise<{ id: string }> }
+
+const schema = z.object({ action: z.enum(["issue", "void"]) })
+
+/** Issue a draft (locks it), or void a document issued in error (the number is kept). */
+export const POST = withApiErrors(async (request: NextRequest, { params }: Params) => {
+  const { orgId, user } = await requireApiSession()
+  const { id } = await params
+  const { action } = schema.parse(await request.json())
+  const db = tenantDb(orgId)
+  const before = await db.salesInvoice.findUnique({ where: { id }, include: { payments: { select: { id: true } } } })
+  if (!before) return NextResponse.json({ error: "Invoice not found" }, { status: 404 })
+
+  let invoice
+  if (action === "issue") {
+    if (before.status !== "DRAFT") return NextResponse.json({ error: "Only a draft can be issued" }, { status: 400 })
+    invoice = await db.salesInvoice.update({ where: { id }, data: { status: "ISSUED", issueDate: new Date() } })
+    if (before.salesOrderId && before.type === "INVOICE") {
+      await db.salesOrder.updateMany({ where: { id: before.salesOrderId, status: { in: ["CONFIRMED", "SHIPPED"] } }, data: { status: "INVOICED" } })
+    }
+  } else {
+    if (before.payments.length > 0) return NextResponse.json({ error: "Remove its payments before voiding" }, { status: 400 })
+    if (before.status === "VOID") return NextResponse.json({ error: "Already void" }, { status: 400 })
+    invoice = await db.salesInvoice.update({ where: { id }, data: { status: "VOID" } })
+  }
+  if (before.creditedInvoiceId) await refreshSalesInvoiceStatus(orgId, before.creditedInvoiceId)
+
+  await logAudit({ orgId, userId: user.id, action, entityType: "SalesInvoice", entityId: id, before, after: invoice })
+  return NextResponse.json(invoice)
+})

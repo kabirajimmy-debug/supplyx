@@ -24,6 +24,7 @@ import {
   Handshake,
   Leaf,
   Bot,
+  Receipt,
 } from "lucide-react"
 
 import type { ModuleKey } from "@/lib/modules"
@@ -198,6 +199,22 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Leaf,
         color: "text-emerald",
         moduleKey: "sustainability",
+      },
+    ],
+  },
+  {
+    label: "Sell",
+    modules: [
+      {
+        label: "Sales",
+        href: "/dashboard/sales/orders",
+        icon: Receipt,
+        color: "text-green",
+        items: [
+          { label: "Customers", href: "/dashboard/sales/customers" },
+          { label: "Sales Orders", href: "/dashboard/sales/orders" },
+          { label: "Invoices", href: "/dashboard/sales/invoices" },
+        ],
       },
     ],
   },

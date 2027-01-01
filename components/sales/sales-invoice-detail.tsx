@@ -1,0 +1,201 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import { toast } from "sonner"
+import { Download, Pencil, Plus } from "lucide-react"
+
+import { useDeleteCustomerPayment, useRecordCustomerPayment, useSalesInvoice, useSalesInvoiceAction } from "@/hooks/use-sales"
+import type { CompanyProfile } from "@/hooks/use-organization"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { StatusBadge } from "@/components/status-badge"
+import { DetailGrid } from "@/components/forms/detail-grid"
+import { TotalsSummary } from "@/components/forms/line-items-editor"
+import { PaymentForm, PaymentsTable } from "@/components/finance/payment-form"
+import { SalesLinesTable } from "@/components/sales/sales-lines-table"
+import { SALES_INVOICE_STATUS_CONFIG } from "@/lib/status-config"
+import { documentTotals, formatDate, formatMoney, paymentTermsLabel, round2 } from "@/lib/commerce"
+import { apiFetch } from "@/lib/api-client"
+import { buildCommercialPdf } from "@/lib/commercial-documents"
+import { incotermText, salesInvoicePdfDoc } from "@/lib/document-builders"
+import { downloadBlob } from "@/lib/trade-documents"
+
+const TITLES: Record<string, string> = { INVOICE: "Invoice", PROFORMA: "Proforma", CREDIT_NOTE: "Credit note" }
+
+export function SalesInvoiceDetailView({ id }: { id: string }) {
+  const { data: inv } = useSalesInvoice(id)
+  const action = useSalesInvoiceAction(id)
+  const pay = useRecordCustomerPayment(id)
+  const removePayment = useDeleteCustomerPayment(id)
+  const [downloading, setDownloading] = useState(false)
+  const s = SALES_INVOICE_STATUS_CONFIG[inv.status] ?? { label: inv.status, tone: "faint" as const }
+  const totals = documentTotals(inv.lines, { shipping: inv.shippingAmount })
+  const credited = inv.creditNotes.filter((c) => ["ISSUED", "PAID", "PARTIALLY_PAID"].includes(c.status)).reduce((sum, c) => sum + Number(c.total), 0)
+  const outstanding = round2(Number(inv.total) - credited - Number(inv.amountPaid))
+  const open = inv.type === "INVOICE" && ["ISSUED", "PARTIALLY_PAID"].includes(inv.status)
+  // eslint-disable-next-line react-hooks/purity
+  const overdue = open && inv.dueDate && new Date(inv.dueDate).getTime() < Date.now()
+
+  async function run(a: "issue" | "void", message: string) {
+    if (a === "void" && !window.confirm("Void this document? Its number is kept for the record and it can't be reissued.")) return
+    try {
+      await action.mutateAsync(a)
+      toast.success(message)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Something went wrong")
+    }
+  }
+
+  async function downloadPdf() {
+    setDownloading(true)
+    try {
+      const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
+      downloadBlob(await buildCommercialPdf(salesInvoicePdfDoc(inv, org)), `${inv.invoiceNumber}.pdf`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-xl font-bold text-ink">
+              {TITLES[inv.type]} {inv.invoiceNumber}
+            </h2>
+            <StatusBadge label={s.label} tone={s.tone} />
+            {overdue && <StatusBadge label="Overdue" tone="danger" />}
+          </div>
+          <p className="mt-1 text-sm text-ink-muted">
+            <Link href={`/dashboard/sales/customers/${inv.customerId}`} className="hover:text-brand">
+              {inv.customer.name}
+            </Link>{" "}
+            · {formatMoney(inv.total, inv.currency)}
+            {open && outstanding > 0 && ` · ${formatMoney(outstanding, inv.currency)} outstanding`}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={downloadPdf} disabled={downloading}>
+            <Download className="size-4" /> {downloading ? "Preparing..." : "PDF"}
+          </Button>
+          {inv.status === "DRAFT" && (
+            <>
+              <Button size="sm" variant="outline" render={<Link href={`/dashboard/sales/invoices/${id}/edit`} />} nativeButton={false}>
+                <Pencil className="size-4" /> Edit
+              </Button>
+              <Button size="sm" onClick={() => run("issue", "Issued")} disabled={action.isPending}>
+                Issue
+              </Button>
+            </>
+          )}
+          {inv.type === "INVOICE" && inv.status !== "DRAFT" && inv.status !== "VOID" && (
+            <Button size="sm" variant="outline" render={<Link href={`/dashboard/sales/invoices/new?creditFor=${id}&customerId=${inv.customerId}`} />} nativeButton={false}>
+              <Plus className="size-4" /> Credit note
+            </Button>
+          )}
+          {inv.status !== "VOID" && inv.payments.length === 0 && (
+            <Button size="sm" variant="destructive" onClick={() => run("void", "Voided")} disabled={action.isPending}>
+              Void
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {inv.status === "DRAFT" && (
+        <p className="rounded-lg border border-border bg-muted/40 px-4 py-2 text-sm text-ink-muted">
+          This is a draft. Check it, then click <span className="font-medium text-ink">Issue</span>. Issued invoices can&apos;t be edited; correct them with a credit note.
+        </p>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Details</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DetailGrid
+            items={[
+              { label: "Customer", value: `${inv.customer.name} (${inv.customer.country})` },
+              { label: "Customer tax ID", value: inv.buyerTaxId },
+              { label: "Our tax ID", value: inv.sellerTaxId },
+              { label: "Invoice date", value: formatDate(inv.issueDate) },
+              { label: "Date of supply", value: inv.supplyDate ? formatDate(inv.supplyDate) : null },
+              { label: "Due date", value: inv.dueDate ? formatDate(inv.dueDate) : null },
+              { label: "Payment terms", value: paymentTermsLabel(inv.paymentTerms) },
+              { label: "Customer reference", value: inv.customerReference },
+              { label: "Incoterms", value: incotermText(inv.incoterm, inv.incotermLocation) },
+              { label: "Exchange rate", value: inv.exchangeRate && Number(inv.exchangeRate) !== 1 ? `1 ${inv.currency} = ${Number(inv.exchangeRate).toPrecision(6)} (base)` : null },
+              {
+                label: "Sales order",
+                value: inv.salesOrder ? (
+                  <Link className="hover:text-brand" href={`/dashboard/sales/orders/${inv.salesOrder.id}`}>
+                    {inv.salesOrder.orderNumber}
+                  </Link>
+                ) : null,
+              },
+              {
+                label: "Credits invoice",
+                value: inv.creditedInvoice ? (
+                  <Link className="hover:text-brand" href={`/dashboard/sales/invoices/${inv.creditedInvoice.id}`}>
+                    {inv.creditedInvoice.invoiceNumber}
+                  </Link>
+                ) : null,
+              },
+              { label: "Notes", value: inv.notes },
+            ]}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Lines</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4 p-0 pb-6">
+          <SalesLinesTable lines={inv.lines} />
+          <div className="flex justify-end px-4">
+            <TotalsSummary totals={totals} currency={inv.currency} />
+          </div>
+        </CardContent>
+      </Card>
+
+      {inv.type === "INVOICE" && inv.status !== "DRAFT" && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Payments received</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <PaymentsTable
+              payments={inv.payments}
+              onDelete={(pid) => removePayment.mutateAsync(pid).then(() => toast.success("Payment removed"), (e) => toast.error(e.message))}
+            />
+            {open && outstanding > 0 && (
+              <PaymentForm currency={inv.currency} outstanding={outstanding} onSubmit={(d) => pay.mutateAsync(d)} pending={pay.isPending} />
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {inv.creditNotes.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Credit notes</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1 text-sm">
+            {inv.creditNotes.map((c) => (
+              <Link key={c.id} href={`/dashboard/sales/invoices/${c.id}`} className="flex justify-between rounded-lg px-2 py-1.5 hover:bg-muted">
+                <span className="text-ink">{c.invoiceNumber}</span>
+                <span className="text-ink-muted">
+                  {formatMoney(c.total, inv.currency)} · {c.status.toLowerCase()}
+                </span>
+              </Link>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  )
+}
