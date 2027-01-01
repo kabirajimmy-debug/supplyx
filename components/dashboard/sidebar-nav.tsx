@@ -1,6 +1,7 @@
 import {
   LayoutDashboard,
   Share2,
+  Map as MapIcon,
   AlertTriangle,
   Sparkles,
   ShoppingCart,
@@ -71,6 +72,7 @@ export const NAV_GROUPS: NavGroup[] = [
     modules: [
       { label: "Executive Dashboard", href: "/dashboard", icon: LayoutDashboard, exact: true, color: "text-bright-blue" },
       { label: "Supply Chain Network", href: "/dashboard#network", icon: Share2, color: "text-bright-blue" },
+      { label: "Supply Chain Map", href: "/dashboard/supply-network", icon: MapIcon, color: "text-bright-blue" },
       { label: "Alerts & Exceptions", href: "/dashboard#attention", icon: AlertTriangle, color: "text-amber" },
       { label: "SupplyX AI", href: "/dashboard/advisor", icon: Sparkles, color: "text-violet", moduleKey: "advisor" },
       {

@@ -2,6 +2,8 @@
 
 import { useForm, useFieldArray } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { PAYMENT_TERMS } from "@/lib/commerce"
+import { SelectField, TextField } from "@/components/forms/fields"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { Plus, Trash2 } from "lucide-react"
@@ -38,6 +40,8 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
       bankAccountName: supplier?.bankAccountName ?? "",
       bankAccountNumber: supplier?.bankAccountNumber ?? "",
       bankSwiftCode: supplier?.bankSwiftCode ?? "",
+      bankIban: supplier?.bankIban ?? "",
+      paymentTerms: supplier?.paymentTerms ?? "",
       bankCountry: supplier?.bankCountry ?? "",
       notes: supplier?.notes ?? "",
       contacts: supplier?.contacts.map((c) => ({
@@ -145,6 +149,12 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
                   <FormMessage />
                 </FormItem>
               )}
+            />
+            <SelectField
+              control={form.control}
+              name="paymentTerms"
+              label="Payment terms"
+              options={PAYMENT_TERMS.map((t) => ({ value: t.code, label: t.label }))}
             />
             <FormField
               control={form.control}
@@ -365,6 +375,7 @@ export function SupplierForm({ supplier }: SupplierFormProps) {
                 </FormItem>
               )}
             />
+            <TextField control={form.control} name="bankIban" label="IBAN" />
             <FormField
               control={form.control}
               name="bankCountry"

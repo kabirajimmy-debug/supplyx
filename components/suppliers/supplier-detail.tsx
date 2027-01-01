@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/status-badge"
 import { SUPPLIER_STATUS_CONFIG, SUPPLIER_DOCUMENT_STATUS_CONFIG } from "@/lib/status-config"
 import { SupplierStatusActions } from "@/components/suppliers/supplier-status-actions"
 import { SupplierSustainabilityCard } from "@/components/suppliers/supplier-sustainability-card"
+import { SupplierNetworkCard } from "@/components/suppliers/supplier-network-card"
 
 function ScoreCard({ label, value }: { label: string; value: number }) {
   return (
@@ -142,6 +143,8 @@ export function SupplierDetail({ id }: { id: string }) {
         </Card>
 
         <SupplierSustainabilityCard supplierId={id} />
+
+        <SupplierNetworkCard supplierId={id} />
 
         <Card className="lg:col-span-2">
           <CardHeader>

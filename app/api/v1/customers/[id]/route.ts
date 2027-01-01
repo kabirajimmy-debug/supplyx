@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { requireApiSession, withApiErrors } from "@/lib/api-auth"
 import { tenantDb } from "@/lib/tenant-db"
 import { logAudit } from "@/lib/audit"
+import { invalidateTag } from "@/lib/cache"
 import { customerSchema } from "@/lib/validations/sales"
 import { customerData, customerOutstandingBase } from "@/lib/sales"
 
@@ -37,6 +38,7 @@ export const PATCH = withApiErrors(async (request: NextRequest, { params }: Para
   const clash = await db.customer.findFirst({ where: { name: data.name.trim(), id: { not: id } }, select: { id: true } })
   if (clash) return NextResponse.json({ error: `A customer named ${data.name} already exists` }, { status: 409 })
   const customer = await db.customer.update({ where: { id }, data: await customerData(data) })
+  await invalidateTag(orgId, "supply-network")
   await logAudit({ orgId, userId: user.id, action: "update", entityType: "Customer", entityId: id, before, after: customer })
   return NextResponse.json(customer)
 })

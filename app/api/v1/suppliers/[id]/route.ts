@@ -57,6 +57,8 @@ export const PATCH = withApiErrors(async (request: NextRequest, { params }: Para
       bankAccountNumber: data.bankAccountNumber,
       bankSwiftCode: data.bankSwiftCode,
       bankCountry: data.bankCountry,
+      bankIban: data.bankIban || null,
+      paymentTerms: data.paymentTerms || null,
       notes: data.notes,
       contacts: {
         deleteMany: {},

@@ -69,6 +69,8 @@ export const POST = withApiErrors(async (request: NextRequest) => {
       bankAccountNumber: data.bankAccountNumber,
       bankSwiftCode: data.bankSwiftCode,
       bankCountry: data.bankCountry,
+      bankIban: data.bankIban || null,
+      paymentTerms: data.paymentTerms || null,
       notes: data.notes,
       contacts: {
         create: data.contacts.map((c) => ({

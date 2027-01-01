@@ -22,6 +22,8 @@ export const supplierSchema = z.object({
   bankAccountNumber: z.string().optional(),
   bankSwiftCode: z.string().optional(),
   bankCountry: z.string().optional(),
+  bankIban: z.string().optional(),
+  paymentTerms: z.string().optional(),
   notes: z.string().optional(),
   contacts: z.array(supplierContactSchema),
 })

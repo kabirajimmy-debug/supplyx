@@ -62,6 +62,8 @@ export interface SupplierDetail extends SupplierListItem {
   bankAccountNumber: string | null
   bankSwiftCode: string | null
   bankCountry: string | null
+  bankIban: string | null
+  paymentTerms: string | null
   notes: string | null
   documents: { id: string; type: string; fileUrl: string; fileName: string; status: string }[]
   certifications: { id: string; name: string; issuingBody: string | null; expiryDate: string | null }[]

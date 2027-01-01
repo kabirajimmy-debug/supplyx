@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/status-badge"
 import { PRODUCT_STATUS_CONFIG } from "@/lib/status-config"
+import { ProductSourcesCard } from "@/components/products/product-sources-card"
 
 export function ProductDetail({ id }: { id: string }) {
   const { data: product } = useProduct(id)
@@ -94,6 +95,8 @@ export function ProductDetail({ id }: { id: string }) {
             )}
           </CardContent>
         </Card>
+
+        <ProductSourcesCard productId={id} />
       </div>
     </div>
   )
