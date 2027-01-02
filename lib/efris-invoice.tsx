@@ -25,10 +25,11 @@ export function usesEfrisLayout(org: Pick<CompanyProfile, "invoiceFormat" | "cou
 
 /** URA tax categories, derived from the line's tax rate: blank = exempt, 0 = zero-rated, > 0 = standard. */
 export function taxCategory(rate: string | number | null | undefined) {
-  if (rate === null || rate === undefined || rate === "") return { code: "C", label: "C: Exempt (-)" }
+  // The line break matches URA's e-invoice, where the rate sits under the category name.
+  if (rate === null || rate === undefined || rate === "") return { code: "C", label: "C: Exempt\n(-)" }
   const r = Number(rate)
-  if (r === 0) return { code: "B", label: "B: Zero-rated (0%)" }
-  return { code: "A", label: `A: VAT-Standard (${r}%)` }
+  if (r === 0) return { code: "B", label: "B: Zero-rated\n(0%)" }
+  return { code: "A", label: `A: VAT-Standard\n(${r}%)` }
 }
 
 // Only "PP-Piece" is confirmed from a real EFRIS invoice; other units print as plain names.
@@ -73,7 +74,7 @@ const s = StyleSheet.create({
 })
 
 // Section D column widths (sum 100%)
-const COLS = { no: "6%", item: "28%", qty: "10%", uom: "14%", price: "14%", total: "14%", cat: "14%" }
+const COLS = { no: "6%", item: "28%", qty: "11%", uom: "12%", price: "13%", total: "13%", cat: "17%" }
 
 // Never split words across lines (react-pdf hyphenates by default, e.g. "Unit Mea-sure").
 Font.registerHyphenationCallback((word) => [word])
@@ -83,6 +84,15 @@ function Row({ label, value, summary }: { label: string; value?: string | null; 
     <View style={s.row} wrap={false}>
       <Text style={summary ? s.sumLabel : s.label}>{label}</Text>
       <Text style={summary ? s.sumValue : s.value}>{value ?? ""}</Text>
+    </View>
+  )
+}
+
+/** Table cell whose text is vertically centred, like URA's (single-line cells sit mid-height beside two-line ones). */
+function Cell({ width, head, last, children }: { width: string; head?: boolean; last?: boolean; children: string }) {
+  return (
+    <View style={[s.cell, { width, justifyContent: "center" }, last ? { borderRightWidth: 0 } : {}]}>
+      <Text style={head ? s.head : undefined}>{children}</Text>
     </View>
   )
 }
@@ -271,13 +281,13 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string })
 
           <SectionRow>Section D: Goods &amp; Services Details</SectionRow>
           <View style={s.row} fixed>
-            <Text style={[...cell(COLS.no), s.head]}>No.</Text>
-            <Text style={[...cell(COLS.item), s.head]}>Item</Text>
-            <Text style={[...cell(COLS.qty), s.head]}>Quantity</Text>
-            <Text style={[...cell(COLS.uom), s.head]}>Unit Measure</Text>
-            <Text style={[...cell(COLS.price), s.head]}>Unit Price</Text>
-            <Text style={[...cell(COLS.total), s.head]}>Total</Text>
-            <Text style={[...cell(COLS.cat, true), s.head]}>Tax Category</Text>
+            <Cell width={COLS.no} head>No.</Cell>
+            <Cell width={COLS.item} head>Item</Cell>
+            <Cell width={COLS.qty} head>Quantity</Cell>
+            <Cell width={COLS.uom} head>{"Unit\nMeasure"}</Cell>
+            <Cell width={COLS.price} head>Unit Price</Cell>
+            <Cell width={COLS.total} head>Total</Cell>
+            <Cell width={COLS.cat} head last>{"Tax\nCategory"}</Cell>
           </View>
           {d.lines.map((l) => (
             <View key={l.no} style={s.row} wrap={false}>
@@ -300,10 +310,10 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string })
           </View>
           {d.taxes.map((t) => (
             <View key={t.category} style={s.row} wrap={false}>
-              <Text style={cell("22%")}>{t.category}</Text>
-              <Text style={cell("26%")}>{t.net}</Text>
-              <Text style={cell("26%")}>{t.tax}</Text>
-              <Text style={cell("26%", true)}>{t.gross}</Text>
+              <Cell width="22%">{t.category}</Cell>
+              <Cell width="26%">{t.net}</Cell>
+              <Cell width="26%">{t.tax}</Cell>
+              <Cell width="26%" last>{t.gross}</Cell>
             </View>
           ))}
 
