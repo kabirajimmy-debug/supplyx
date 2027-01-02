@@ -2,10 +2,10 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { usePathname, useRouter } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { ChevronDown, Menu, LogOut, UserRound, Sparkles, HelpCircle, Command } from "lucide-react"
 
-import { NAV_ITEMS } from "@/components/dashboard/sidebar-nav"
+import { MobileNav } from "@/components/dashboard/mobile-nav"
 import { GlobalSearch } from "@/components/dashboard/global-search"
 import { BrandMark } from "@/components/brand-mark"
 import { NotificationBell } from "@/components/dashboard/notification-bell"
@@ -21,7 +21,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
 import { authClient } from "@/lib/auth-client"
 
 interface EnterpriseHeaderProps {
@@ -33,9 +32,6 @@ interface EnterpriseHeaderProps {
 
 export function EnterpriseHeader({ user, orgName, roleName, entitledModules }: EnterpriseHeaderProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
-  const pathname = usePathname()
-  const entitledSet = entitledModules ? new Set(entitledModules) : null
-  const visibleNavItems = NAV_ITEMS.filter((item) => !entitledSet || !item.moduleKey || entitledSet.has(item.moduleKey))
   const router = useRouter()
   const chatPanel = useChatPanel()
 
@@ -154,31 +150,13 @@ export function EnterpriseHeader({ user, orgName, roleName, entitledModules }: E
       </div>
 
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <SheetContent side="left" className="w-64 border-0 bg-sidebar p-0 text-white">
+        <SheetContent side="left" className="w-72 max-w-[85vw] gap-0 overflow-hidden border-0 bg-sidebar p-0 text-white">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
-          <div className="flex items-center gap-2 p-4">
+          <div className="flex shrink-0 items-center gap-2 p-4">
             <BrandMark size={32} />
             <span className="font-bold">Global Supply Chain Cloud</span>
           </div>
-          <nav className="flex flex-col gap-0.5 p-2">
-            {visibleNavItems.map((item) => {
-              const isActive = item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href)
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileNavOpen(false)}
-                  className={cn(
-                    "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-white/70 hover:bg-white/10 hover:text-white",
-                    isActive && "bg-highlight text-white"
-                  )}
-                >
-                  <item.icon className="size-4.5" strokeWidth={1.5} />
-                  {item.label}
-                </Link>
-              )
-            })}
-          </nav>
+          <MobileNav entitledModules={entitledModules} onNavigate={() => setMobileNavOpen(false)} />
         </SheetContent>
       </Sheet>
     </header>
