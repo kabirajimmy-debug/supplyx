@@ -27,6 +27,7 @@ export interface ProductListItem {
   weightKg: string | null
   cost: string | null
   avgCost?: string | null
+  inspectOnReceipt?: boolean
   sellingPrice: string | null
   batchTracked: boolean
   serialTracked: boolean

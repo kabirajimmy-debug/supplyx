@@ -16,11 +16,32 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
   const data = goodsReceiptSchema.parse(body)
 
   const db = tenantDb(orgId)
-  const po = await db.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: true } })
+  const po = await db.purchaseOrder.findUnique({ where: { id: poId }, include: { lines: { include: { product: { select: { name: true, batchTracked: true, inspectOnReceipt: true } } } } } })
   if (!po) return NextResponse.json({ error: "Purchase order not found" }, { status: 404 })
   if (!["APPROVED", "SENT", "PARTIALLY_RECEIVED"].includes(po.status)) {
     return NextResponse.json({ error: "This PO is not open for receiving" }, { status: 400 })
   }
+
+  // Batch-tracked products need a lot number. Products that need a goods-in
+  // inspection (flagged on the product, or covered by an incoming inspection
+  // plan) arrive in quarantine; goods received damaged are held as rejected.
+  // Neither can be reserved or shipped until released.
+  const lineById = new Map(po.lines.map((l) => [l.id, l]))
+  for (const line of data.lines) {
+    const l = lineById.get(line.poLineId)
+    if (l?.product?.batchTracked && line.qtyReceived > 0 && !line.lotNumber) {
+      return NextResponse.json({ error: `${l.product.name} is batch-tracked: enter its lot number` }, { status: 400 })
+    }
+  }
+  const productIds = po.lines.map((l) => l.productId).filter((x): x is string => !!x)
+  const plans = await db.inspectionPlan.findMany({ where: { appliesTo: "INCOMING", productId: { in: productIds } }, select: { id: true, productId: true } })
+  const needsInspection = (poLineId: string) => {
+    const l = lineById.get(poLineId)
+    return !!l?.productId && (!!l.product?.inspectOnReceipt || plans.some((p) => p.productId === l.productId))
+  }
+  const statusOf = (line: { poLineId: string; condition?: string }) =>
+    line.condition === "damaged" ? ("REJECTED" as const) : needsInspection(line.poLineId) ? ("QUARANTINE" as const) : ("AVAILABLE" as const)
+  const expiry = (v?: string | null) => (v ? new Date(`${v.slice(0, 10)}T00:00:00.000Z`) : null)
 
   // Receipts are costed at the PO price in the base currency; that feeds the
   // product's moving-average cost. Without a known rate the stock still moves
@@ -36,6 +57,7 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
       orgId,
       poId,
       receivedById: user.id,
+      warehouseId: data.warehouseId,
       notes: data.notes,
       lines: {
         create: data.lines.map((line) => ({
@@ -43,6 +65,10 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
           qtyReceived: line.qtyReceived,
           condition: line.condition,
           unitCost: unitCostOf(line.poLineId),
+          lotNumber: line.lotNumber || null,
+          expiryDate: expiry(line.expiryDate),
+          qcStatus: statusOf(line) === "QUARANTINE" ? "PENDING" : statusOf(line) === "REJECTED" ? "REJECTED" : "NONE",
+          qtyRejected: statusOf(line) === "REJECTED" ? line.qtyReceived : null,
         })),
       },
     },
@@ -72,6 +98,9 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
           type: "RECEIPT",
           qty: line.qtyReceived,
           unitCost: unitCostOf(line.poLineId),
+          lotNumber: line.lotNumber || null,
+          expiryDate: expiry(line.expiryDate),
+          stockStatus: statusOf(line),
           referenceType: "PurchaseOrder",
           referenceId: poId,
           notes: `Goods receipt against ${po.poNumber}`,
@@ -79,6 +108,14 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
       }
     })
   )
+
+  const quarantined = data.lines.filter((l) => l.qtyReceived > 0 && statusOf(l) === "QUARANTINE")
+  if (quarantined.length > 0) {
+    const planId = plans.find((p) => quarantined.some((q) => lineById.get(q.poLineId)?.productId === p.productId))?.id ?? null
+    await db.inspection.create({
+      data: { orgId, planId, type: "INCOMING", referenceType: "GoodsReceipt", referenceId: receipt.id, result: "PENDING", inspectedById: user.id, notes: `Goods-in inspection for ${po.poNumber}` },
+    })
+  }
 
   const refreshedLines = await db.pOLine.findMany({ where: { poId } })
   const fullyReceived = refreshedLines.every((l) => Number(l.receivedQty) >= Number(l.qty))
@@ -100,5 +137,5 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
 
   await invalidateTag(orgId, "purchase-orders")
   await invalidateTag(orgId, "products")
-  return NextResponse.json(receipt, { status: 201 })
+  return NextResponse.json({ ...receipt, quarantined: quarantined.length }, { status: 201 })
 })

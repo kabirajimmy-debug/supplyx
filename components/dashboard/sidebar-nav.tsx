@@ -126,6 +126,8 @@ export const NAV_GROUPS: NavGroup[] = [
         moduleKey: "inventory",
         items: [
           { label: "Overview", href: "/dashboard/inventory", exact: true },
+          { label: "Goods-in Inspection", href: "/dashboard/inventory/goods-in" },
+          { label: "Lots & Expiry", href: "/dashboard/inventory/lots" },
           { label: "Stock Valuation", href: "/dashboard/inventory/valuation" },
         ],
       },

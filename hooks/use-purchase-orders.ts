@@ -46,7 +46,7 @@ export interface PurchaseOrderLineDetail {
   discountPercent: string | null
   taxRatePercent: string | null
   requestedDate: string | null
-  product: { name: string; sku: string; hsCode: string | null; countryOfOrigin: string | null } | null
+  product: { name: string; sku: string; hsCode: string | null; countryOfOrigin: string | null; batchTracked?: boolean; inspectOnReceipt?: boolean } | null
 }
 
 export interface PurchaseOrderDetail extends Omit<PurchaseOrderListItem, "lines"> {
@@ -85,7 +85,7 @@ export interface PurchaseOrderDetail extends Omit<PurchaseOrderListItem, "lines"
   invoices: { id: string; invoiceNumber: string; amount: string; currency: string; status: string; type: string; dueDate: string | null }[]
   contractChecks: ContractPriceCheck[]
   lines: PurchaseOrderLineDetail[]
-  goodsReceipts: { id: string; receivedAt: string; notes: string | null; receivedBy: { name: string }; lines: { poLineId: string; qtyReceived: string; condition: string | null }[] }[]
+  goodsReceipts: { id: string; receivedAt: string; notes: string | null; receivedBy: { name: string }; lines: { poLineId: string; qtyReceived: string; condition: string | null; lotNumber?: string | null; expiryDate?: string | null; qcStatus?: string; qtyAccepted?: string | null; qtyRejected?: string | null }[] }[]
   approval: {
     id: string
     status: string

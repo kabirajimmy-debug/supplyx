@@ -1,5 +1,6 @@
 import { tenantDb } from "@/lib/tenant-db"
 import { getReservedQtys, getStockLevels, postInventoryTransaction } from "@/lib/inventory"
+import { LotError, pickLots } from "@/lib/lots"
 
 /**
  * Order-to-stock link: confirmed sales orders reserve stock, delivery notes
@@ -117,7 +118,7 @@ export interface DeliveryInput {
 /** Create a delivery note: issue the stock, update delivered quantities, re-sync reservations. */
 export async function createDelivery(orgId: string, userId: string, orderId: string, input: DeliveryInput) {
   const db = tenantDb(orgId)
-  const order = await db.salesOrder.findUnique({ where: { id: orderId }, include: { lines: { include: { product: { select: { cost: true, avgCost: true, name: true } } } }, customer: true } })
+  const order = await db.salesOrder.findUnique({ where: { id: orderId }, include: { lines: { include: { product: { select: { cost: true, avgCost: true, name: true, batchTracked: true } } } }, customer: true } })
   if (!order) throw new DeliveryError("Sales order not found")
   if (!["CONFIRMED", "PARTIALLY_SHIPPED", "INVOICED"].includes(order.status)) {
     throw new DeliveryError(order.status === "DRAFT" ? "Confirm the order before delivering it" : `Can't deliver an order that is ${order.status.toLowerCase()}`)
@@ -153,6 +154,37 @@ export async function createDelivery(orgId: string, userId: string, orderId: str
     }
   }
 
+  // Batch-tracked products ship first-expiry-first-out (or from the lot asked for); expired lots are never shipped.
+  const picks = new Map<string, { lotNumber: string | null; expiryDate: Date | null; qty: number }[]>()
+  const pickedFromLot = new Map<string, number>()
+  for (const l of lines) {
+    const ol = byId.get(l.salesOrderLineId)!
+    if (!ol.productId || !ol.product?.batchTracked) continue
+    try {
+      const lotPicks = await pickLots(orgId, ol.productId, warehouseId, l.qty + (pickedFromLot.get(ol.productId) ?? 0), { productName: ol.description, lotNumber: l.lotNumber })
+      // Several order lines for the same product: skip what earlier lines already took.
+      let skip = pickedFromLot.get(ol.productId) ?? 0
+      const mine: typeof lotPicks = []
+      for (const p of lotPicks) {
+        const used = Math.min(skip, p.qty)
+        skip -= used
+        if (p.qty - used > 1e-9) mine.push({ ...p, qty: Math.round((p.qty - used) * 10000) / 10000 })
+      }
+      picks.set(l.salesOrderLineId, mine)
+      pickedFromLot.set(ol.productId, (pickedFromLot.get(ol.productId) ?? 0) + l.qty)
+    } catch (e) {
+      if (e instanceof LotError) throw new DeliveryError(e.message)
+      throw e
+    }
+  }
+  const lotLabel = (id: string) => {
+    const p = picks.get(id)
+    if (!p?.length) return null
+    const named = p.filter((x) => x.lotNumber)
+    return named.length ? named.map((x) => (p.length > 1 ? `${x.lotNumber} ×${x.qty}` : x.lotNumber)).join(", ") : null
+  }
+  const earliestExpiry = (id: string) => picks.get(id)?.map((x) => x.expiryDate).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0] ?? null
+
   const note = await db.deliveryNote.create({
     data: {
       orgId,
@@ -177,8 +209,8 @@ export async function createDelivery(orgId: string, userId: string, orderId: str
             description: ol.description,
             qty: l.qty,
             uom: ol.uom,
-            lotNumber: l.lotNumber || null,
-            expiryDate: l.expiryDate ? new Date(l.expiryDate) : null,
+            lotNumber: lotLabel(ol.id) ?? (l.lotNumber || null),
+            expiryDate: earliestExpiry(ol.id) ?? (l.expiryDate ? new Date(l.expiryDate) : null),
             unitCost: ol.product?.avgCost ?? ol.product?.cost ?? null,
           }
         }),
@@ -190,17 +222,22 @@ export async function createDelivery(orgId: string, userId: string, orderId: str
   for (const l of note.lines) {
     await db.salesOrderLine.update({ where: { id: l.salesOrderLineId }, data: { deliveredQty: { increment: l.qty } } })
     if (l.productId) {
-      await postInventoryTransaction({
-        orgId,
-        userId,
-        productId: l.productId,
-        warehouseId,
-        type: "ISSUE",
-        qty: -Number(l.qty),
-        referenceType: "DeliveryNote",
-        referenceId: note.id,
-        notes: `Delivery ${note.deliveryNumber} for ${order.orderNumber}`,
-      })
+      const lotPicks = picks.get(l.salesOrderLineId) ?? [{ lotNumber: null, expiryDate: null, qty: Number(l.qty) }]
+      for (const p of lotPicks) {
+        await postInventoryTransaction({
+          orgId,
+          userId,
+          productId: l.productId,
+          warehouseId,
+          type: "ISSUE",
+          qty: -p.qty,
+          lotNumber: p.lotNumber,
+          expiryDate: p.expiryDate,
+          referenceType: "DeliveryNote",
+          referenceId: note.id,
+          notes: `Delivery ${note.deliveryNumber} for ${order.orderNumber}`,
+        })
+      }
     }
   }
 
@@ -218,19 +255,24 @@ export async function cancelDelivery(orgId: string, userId: string, deliveryId: 
 
   for (const l of note.lines) {
     await db.salesOrderLine.update({ where: { id: l.salesOrderLineId }, data: { deliveredQty: { decrement: l.qty } } })
-    if (l.productId) {
-      await postInventoryTransaction({
-        orgId,
-        userId,
-        productId: l.productId,
-        warehouseId: note.warehouseId,
-        type: "ADJUSTMENT",
-        qty: Number(l.qty),
-        referenceType: "DeliveryNote",
-        referenceId: note.id,
-        notes: `Delivery ${note.deliveryNumber} cancelled`,
-      })
-    }
+  }
+  // Put back exactly what was issued: same lots, same cost.
+  const issued = await db.inventoryTransaction.findMany({ where: { referenceType: "DeliveryNote", referenceId: note.id, type: "ISSUE" } })
+  for (const t of issued) {
+    await postInventoryTransaction({
+      orgId,
+      userId,
+      productId: t.productId,
+      warehouseId: t.warehouseId,
+      type: "ADJUSTMENT",
+      qty: -Number(t.qty),
+      unitCost: t.unitCost != null ? Number(t.unitCost) : undefined,
+      lotNumber: t.lotNumber,
+      expiryDate: t.expiryDate,
+      referenceType: "DeliveryNote",
+      referenceId: note.id,
+      notes: `Delivery ${note.deliveryNumber} cancelled`,
+    })
   }
   const updated = await db.deliveryNote.update({ where: { id: deliveryId }, data: { status: "CANCELLED" } })
   await refreshOrderDeliveryStatus(orgId, note.salesOrderId)

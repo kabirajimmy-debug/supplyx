@@ -1,11 +1,14 @@
 import { tenantDb } from "@/lib/tenant-db"
 import { logAudit } from "@/lib/audit"
 
-/** Current on-hand stock for a product, optionally scoped to one warehouse. */
-export async function getStockLevel(orgId: string, productId: string, warehouseId?: string) {
+/**
+ * Current on-hand stock for a product, optionally scoped to one warehouse.
+ * Counts only AVAILABLE stock (not quarantined or rejected) unless includeHeld.
+ */
+export async function getStockLevel(orgId: string, productId: string, warehouseId?: string, opts?: { includeHeld?: boolean }) {
   const db = tenantDb(orgId)
   const result = await db.inventoryTransaction.aggregate({
-    where: { productId, ...(warehouseId ? { warehouseId } : {}) },
+    where: { productId, ...(warehouseId ? { warehouseId } : {}), ...(opts?.includeHeld ? {} : { stockStatus: "AVAILABLE" }) },
     _sum: { qty: true },
   })
   return Number(result._sum.qty ?? 0)
@@ -17,14 +20,14 @@ export async function getStockLevel(orgId: string, productId: string, warehouseI
  * checking more than a single product (e.g. BOM/MRP explosion) to avoid an
  * N+1 of DB round trips.
  */
-export async function getStockLevels(orgId: string, productIds: string[], warehouseId?: string) {
+export async function getStockLevels(orgId: string, productIds: string[], warehouseId?: string, opts?: { includeHeld?: boolean }) {
   const db = tenantDb(orgId)
   const uniqueIds = [...new Set(productIds)]
   if (uniqueIds.length === 0) return new Map<string, number>()
 
   const rows = await db.inventoryTransaction.groupBy({
     by: ["productId"],
-    where: { productId: { in: uniqueIds }, ...(warehouseId ? { warehouseId } : {}) },
+    where: { productId: { in: uniqueIds }, ...(warehouseId ? { warehouseId } : {}), ...(opts?.includeHeld ? {} : { stockStatus: "AVAILABLE" }) },
     _sum: { qty: true },
   })
   return new Map(rows.map((r) => [r.productId, Number(r._sum.qty ?? 0)]))
@@ -113,13 +116,17 @@ export async function postInventoryTransaction(params: {
    * adjustments), which is what cost of goods sold is built from.
    */
   unitCost?: number
+  lotNumber?: string | null
+  expiryDate?: Date | null
+  /** AVAILABLE by default; QUARANTINE for goods awaiting inspection, REJECTED for failed goods. */
+  stockStatus?: "AVAILABLE" | "QUARANTINE" | "REJECTED"
 }) {
   const db = tenantDb(params.orgId)
 
   const product = await db.product.findUnique({ where: { id: params.productId }, select: { avgCost: true, cost: true } })
   const avg = product?.avgCost != null ? Number(product.avgCost) : product?.cost != null ? Number(product.cost) : null
   if (params.qty > 0 && params.unitCost != null && params.type !== "TRANSFER") {
-    const onHand = Math.max(0, await getStockLevel(params.orgId, params.productId))
+    const onHand = Math.max(0, await getStockLevel(params.orgId, params.productId, undefined, { includeHeld: true }))
     const newAvg = onHand > 0 && avg != null ? (onHand * avg + params.qty * params.unitCost) / (onHand + params.qty) : params.unitCost
     await db.product.update({ where: { id: params.productId }, data: { avgCost: Math.round(newAvg * 10000) / 10000 } })
   }
@@ -138,6 +145,9 @@ export async function postInventoryTransaction(params: {
       transferRef: params.transferRef,
       notes: params.notes,
       unitCost,
+      lotNumber: params.lotNumber || null,
+      expiryDate: params.expiryDate ?? null,
+      stockStatus: params.stockStatus ?? "AVAILABLE",
       createdById: params.userId,
     },
   })

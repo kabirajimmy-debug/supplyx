@@ -312,11 +312,37 @@ export function PoDetail({ id }: { id: string }) {
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {po.goodsReceipts.map((r) => (
-              <div key={r.id} className="flex items-center justify-between">
-                <span className="text-ink">Received by {r.receivedBy.name}</span>
-                <span className="text-xs text-ink-muted">{new Date(r.receivedAt).toLocaleString()}</span>
+              <div key={r.id} className="space-y-1 border-b border-border/60 pb-2 last:border-0">
+                <div className="flex items-center justify-between">
+                  <span className="text-ink">Received by {r.receivedBy.name}</span>
+                  <span className="text-xs text-ink-muted">{new Date(r.receivedAt).toLocaleString()}</span>
+                </div>
+                {r.lines
+                  .filter((l) => Number(l.qtyReceived) > 0)
+                  .map((l, i) => {
+                    const pl = po.lines.find((x) => x.id === l.poLineId)
+                    const qc = l.qcStatus ?? "NONE"
+                    return (
+                      <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+                        <span>
+                          {pl?.description ?? "Line"} × {Number(l.qtyReceived)}
+                          {l.lotNumber && ` · lot ${l.lotNumber}`}
+                          {l.expiryDate && ` · exp ${l.expiryDate.slice(0, 10)}`}
+                        </span>
+                        {qc === "PENDING" && <StatusBadge label="In quarantine" tone="warning" />}
+                        {qc === "RELEASED" && <StatusBadge label="Inspected, accepted" tone="success" />}
+                        {qc === "PARTIAL" && <StatusBadge label={`${Number(l.qtyRejected ?? 0)} rejected`} tone="danger" />}
+                        {qc === "REJECTED" && <StatusBadge label="Rejected" tone="danger" />}
+                      </div>
+                    )
+                  })}
               </div>
             ))}
+            {po.goodsReceipts.some((r) => r.lines.some((l) => l.qcStatus === "PENDING")) && (
+              <Link href="/dashboard/inventory/goods-in" className="text-xs text-brand hover:underline">
+                Inspect and release quarantined goods →
+              </Link>
+            )}
           </CardContent>
         </Card>
       )}

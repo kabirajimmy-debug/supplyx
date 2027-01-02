@@ -52,6 +52,7 @@ export const PATCH = withApiErrors(async (request: NextRequest, { params }: Para
       cost: data.cost,
       sellingPrice: data.sellingPrice,
       batchTracked: data.batchTracked,
+      ...(data.inspectOnReceipt !== undefined ? { inspectOnReceipt: data.inspectOnReceipt } : {}),
       serialTracked: data.serialTracked,
       supplierId: data.supplierId || null,
     },

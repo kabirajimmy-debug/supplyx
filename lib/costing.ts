@@ -95,7 +95,7 @@ export async function allocateLandedCost(params: {
 
   // Split each product's share between stock still on hand and stock already gone.
   const productIds = [...new Set(lines.map((l) => l.productId!))]
-  const onHand = await getStockLevels(params.orgId, productIds)
+  const onHand = await getStockLevels(params.orgId, productIds, undefined, { includeHeld: true })
   const allocations: LandedAllocation[] = []
   const byProduct = new Map<string, { received: number; share: number }>()
   lines.forEach((l, i) => {

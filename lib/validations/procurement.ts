@@ -145,6 +145,8 @@ export const goodsReceiptSchema = z.object({
       poLineId: z.string(),
       qtyReceived: z.number().nonnegative(),
       condition: z.string().optional(),
+      lotNumber: z.string().trim().max(60).optional().nullable(),
+      expiryDate: z.string().optional().nullable(),
     })
   ),
 })

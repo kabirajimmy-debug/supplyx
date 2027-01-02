@@ -44,6 +44,7 @@ export function ProductForm({ product }: ProductFormProps) {
       cost: product?.cost ? Number(product.cost) : undefined,
       sellingPrice: product?.sellingPrice ? Number(product.sellingPrice) : undefined,
       batchTracked: product?.batchTracked ?? false,
+      inspectOnReceipt: product?.inspectOnReceipt ?? false,
       serialTracked: product?.serialTracked ?? false,
       supplierId: product?.supplier?.id ?? "",
     },
@@ -325,6 +326,18 @@ export function ProductForm({ product }: ProductFormProps) {
                     <Checkbox checked={field.value} onCheckedChange={field.onChange} />
                   </FormControl>
                   <FormLabel className="!mt-0">Serial tracked</FormLabel>
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="inspectOnReceipt"
+              render={({ field }) => (
+                <FormItem className="flex flex-row items-center gap-2">
+                  <FormControl>
+                    <Checkbox checked={field.value ?? false} onCheckedChange={field.onChange} />
+                  </FormControl>
+                  <FormLabel className="!mt-0">Inspect on receipt (hold new stock in quarantine until released)</FormLabel>
                 </FormItem>
               )}
             />

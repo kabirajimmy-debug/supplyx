@@ -25,6 +25,8 @@ export function ReceiveGoodsForm({ po, onDone }: { po: PurchaseOrderDetail; onDo
         poLineId: line.id,
         qtyReceived: Math.max(Number(line.qty) - Number(line.receivedQty), 0),
         condition: "good",
+        lotNumber: "",
+        expiryDate: "",
       })),
     },
   })
@@ -33,11 +35,11 @@ export function ReceiveGoodsForm({ po, onDone }: { po: PurchaseOrderDetail; onDo
 
   async function onSubmit(data: GoodsReceiptInput) {
     try {
-      await receiveMutation.mutateAsync(data)
-      toast.success("Goods receipt recorded — inventory updated")
+      const res = (await receiveMutation.mutateAsync(data)) as { quarantined?: number } | undefined
+      toast.success(res?.quarantined ? "Receipt recorded. Some goods are in quarantine until inspected (Inventory › Goods-in inspection)" : "Goods receipt recorded — inventory updated")
       onDone()
-    } catch {
-      toast.error("Something went wrong — please try again")
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Something went wrong — please try again")
     }
   }
 
@@ -73,9 +75,10 @@ export function ReceiveGoodsForm({ po, onDone }: { po: PurchaseOrderDetail; onDo
         />
 
         {fields.map((field, index) => (
-          <div key={field.id} className="grid grid-cols-3 items-end gap-3">
-            <p className="text-sm text-ink-muted">
+          <div key={field.id} className="grid items-end gap-3 sm:grid-cols-5">
+            <p className="text-sm text-ink-muted sm:col-span-5">
               {po.lines[index]?.description} (ordered {po.lines[index]?.qty}, received so far {po.lines[index]?.receivedQty})
+              {po.lines[index]?.product?.inspectOnReceipt && <span className="ml-1 text-amber">· goes to quarantine for inspection</span>}
             </p>
             <FormField
               control={form.control}
@@ -100,7 +103,34 @@ export function ReceiveGoodsForm({ po, onDone }: { po: PurchaseOrderDetail; onDo
                 <FormItem>
                   <FormLabel>Condition</FormLabel>
                   <FormControl>
-                    <Input {...field} />
+                    <select value={field.value ?? "good"} onChange={(e) => field.onChange(e.target.value)} className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm">
+                      <option value="good">Good</option>
+                      <option value="damaged">Damaged (hold as rejected)</option>
+                    </select>
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name={`lines.${index}.lotNumber`}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Lot / batch{po.lines[index]?.product?.batchTracked ? " *" : ""}</FormLabel>
+                  <FormControl>
+                    <Input value={field.value ?? ""} onChange={field.onChange} required={!!po.lines[index]?.product?.batchTracked && Number(form.getValues(`lines.${index}.qtyReceived`)) > 0} />
+                  </FormControl>
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name={`lines.${index}.expiryDate`}
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Expiry date</FormLabel>
+                  <FormControl>
+                    <Input type="date" value={field.value ?? ""} onChange={field.onChange} />
                   </FormControl>
                 </FormItem>
               )}

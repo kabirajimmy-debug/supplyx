@@ -74,6 +74,7 @@ export const POST = withApiErrors(async (request: NextRequest) => {
       cost: data.cost,
       sellingPrice: data.sellingPrice,
       batchTracked: data.batchTracked,
+      inspectOnReceipt: data.inspectOnReceipt ?? false,
       serialTracked: data.serialTracked,
       supplierId: data.supplierId || null,
     },
