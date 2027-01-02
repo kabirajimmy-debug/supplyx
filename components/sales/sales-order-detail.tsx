@@ -21,6 +21,7 @@ import { apiFetch, ApiError } from "@/lib/api-client"
 import { buildCommercialPdf } from "@/lib/commercial-documents"
 import { incotermText, salesOrderPdfDoc } from "@/lib/document-builders"
 import { downloadBlob } from "@/lib/trade-documents"
+import { EmailDocumentButton } from "@/components/documents/email-document-button"
 
 export function SalesOrderDetailView({ id }: { id: string }) {
   const router = useRouter()
@@ -60,11 +61,16 @@ export function SalesOrderDetailView({ id }: { id: string }) {
     }
   }
 
+  async function buildPdf() {
+    const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
+    return { blob: await buildCommercialPdf(salesOrderPdfDoc(o, org)), fileName: `${o.orderNumber}.pdf` }
+  }
+
   async function downloadPdf() {
     setDownloading(true)
     try {
-      const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
-      downloadBlob(await buildCommercialPdf(salesOrderPdfDoc(o, org)), `${o.orderNumber}.pdf`)
+      const { blob, fileName } = await buildPdf()
+      downloadBlob(blob, fileName)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
     } finally {
@@ -91,6 +97,16 @@ export function SalesOrderDetailView({ id }: { id: string }) {
           <Button size="sm" variant="outline" onClick={downloadPdf} disabled={downloading}>
             <Download className="size-4" /> {downloading ? "Preparing..." : "Order confirmation"}
           </Button>
+          {o.status !== "CANCELLED" && (
+            <EmailDocumentButton
+              entityType="SalesOrder"
+              entityId={o.id}
+              defaultTo={[o.customer.email]}
+              defaultSubject={`Order confirmation ${o.orderNumber}${o.customerReference ? ` (your PO ${o.customerReference})` : ""}`}
+              defaultMessage={`Dear ${o.customer.contactName ?? o.customer.name},\n\nThank you for your order. Our confirmation ${o.orderNumber} is attached.\n\nKind regards.`}
+              buildPdf={buildPdf}
+            />
+          )}
           {["DRAFT", "CONFIRMED"].includes(o.status) && (
             <Button size="sm" variant="outline" render={<Link href={`/dashboard/sales/orders/${id}/edit`} />} nativeButton={false}>
               <Pencil className="size-4" /> Edit

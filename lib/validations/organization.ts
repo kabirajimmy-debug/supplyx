@@ -28,6 +28,7 @@ export const companyProfileSchema = z.object({
   businessRegNumber: optional,
   tradeName: optional,
   invoiceFormat: z.enum(["STANDARD", "URA_EFRIS"]).optional().or(z.literal("")),
+  allowSelfApproval: z.boolean().optional(),
   documentLogo: z
     .string()
     .max(700_000, "Logo is too large")

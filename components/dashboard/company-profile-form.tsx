@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useCompanyProfile, useUpdateCompanyProfile } from "@/hooks/use-organization"
 import { DOCUMENT_LOCALES } from "@/lib/validations/organization"
 import { CURRENCIES, PAYMENT_TERMS } from "@/lib/commerce"
-import { FormSection, SelectField, TextAreaField, TextField } from "@/components/forms/fields"
+import { FormSection, SelectField, SwitchField, TextAreaField, TextField } from "@/components/forms/fields"
 
 export function CompanyProfileForm() {
   const { data: profile } = useCompanyProfile()
@@ -47,6 +47,7 @@ export function CompanyProfileForm() {
       tradeName: profile.tradeName ?? "",
       invoiceFormat: (profile.invoiceFormat ?? "") as CompanyProfileInput["invoiceFormat"],
       documentLogo: profile.documentLogo ?? "",
+      allowSelfApproval: profile.allowSelfApproval ?? false,
     },
   })
 
@@ -224,6 +225,9 @@ export function CompanyProfileForm() {
               rows={2}
               placeholder="e.g. Registered in England No. 01234567 · VAT GB123456789"
             />
+            <FormSection title="Controls" description="Who submits a requisition or purchase order can't approve it. Only switch this on if one person runs purchasing alone; every self-approval is marked in the approval history.">
+              <SwitchField control={form.control} name="allowSelfApproval" label="Allow people to approve their own requests" />
+            </FormSection>
           </CardContent>
         </Card>
 

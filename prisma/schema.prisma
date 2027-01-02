@@ -177,6 +177,9 @@ model Organization {
 
   deliveryNotes DeliveryNote[]
 
+  allowSelfApproval Boolean         @default(false) // one-person companies: let the submitter approve (logged)
+  documentEmails    DocumentEmail[]
+
   @@map("organizations")
 }
 
@@ -736,6 +739,8 @@ model ApprovalRequest {
   updatedAt   DateTime       @updatedAt
 
   decisions ApprovalDecision[]
+
+  requestedById String? // who submitted it; they may not approve it themselves
 
   @@index([orgId, entityType, entityId])
   @@map("approval_requests")
@@ -4513,4 +4518,28 @@ model DeliveryNoteLine {
 
   @@index([deliveryNoteId])
   @@map("delivery_note_lines")
+}
+
+/// Log of documents emailed from the system (purchase orders, invoices, delivery notes...).
+model DocumentEmail {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  entityType     String // PurchaseOrder | SalesInvoice | DeliveryNote | SalesOrder | Contract
+  entityId       String
+  documentNumber String?
+  to             String[]
+  cc             String[]
+  subject        String
+  fileName       String?
+  status         String   @default("SENT") // SENT | FAILED | NOT_CONFIGURED
+  error          String?
+  providerId     String?
+  sentById       String
+  sentByName     String?
+  createdAt      DateTime @default(now())
+
+  @@index([orgId, entityType, entityId])
+  @@map("document_emails")
 }

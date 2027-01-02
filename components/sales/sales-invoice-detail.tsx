@@ -20,6 +20,7 @@ import { SALES_INVOICE_STATUS_CONFIG } from "@/lib/status-config"
 import { documentTotals, formatDate, formatMoney, paymentTermsLabel, round2 } from "@/lib/commerce"
 import { apiFetch } from "@/lib/api-client"
 import { buildCommercialPdf } from "@/lib/commercial-documents"
+import { EmailDocumentButton } from "@/components/documents/email-document-button"
 import { incotermText, salesInvoicePdfDoc } from "@/lib/document-builders"
 import { downloadBlob } from "@/lib/trade-documents"
 import { buildEfrisInvoicePdf, usesEfrisLayout } from "@/lib/efris-invoice"
@@ -64,12 +65,17 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
     }
   }
 
+  async function buildPdf(format: "URA_EFRIS" | "STANDARD") {
+    const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
+    const blob = format === "URA_EFRIS" ? await buildEfrisInvoicePdf(inv, org) : await buildCommercialPdf(salesInvoicePdfDoc(inv, org))
+    return { blob, fileName: `${inv.invoiceNumber}.pdf` }
+  }
+
   async function downloadPdf(format: "URA_EFRIS" | "STANDARD") {
     setDownloading(true)
     try {
-      const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
-      const blob = format === "URA_EFRIS" ? await buildEfrisInvoicePdf(inv, org) : await buildCommercialPdf(salesInvoicePdfDoc(inv, org))
-      downloadBlob(blob, `${inv.invoiceNumber}.pdf`)
+      const { blob, fileName } = await buildPdf(format)
+      downloadBlob(blob, fileName)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
     } finally {
@@ -116,6 +122,16 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+          {inv.status !== "VOID" && (inv.status !== "DRAFT" || inv.type === "PROFORMA") && (
+            <EmailDocumentButton
+              entityType="SalesInvoice"
+              entityId={inv.id}
+              defaultTo={[inv.customer.email]}
+              defaultSubject={`${TITLES[inv.type]} ${inv.invoiceNumber}`}
+              defaultMessage={`Dear ${inv.customer.contactName ?? inv.customer.name},\n\nPlease find attached ${TITLES[inv.type].toLowerCase()} ${inv.invoiceNumber} for ${formatMoney(inv.total, inv.currency)}${inv.dueDate ? `, due on ${formatDate(inv.dueDate)}` : ""}.\n\nThank you for your business.`}
+              buildPdf={() => buildPdf(usesEfrisLayout(org) ? "URA_EFRIS" : "STANDARD")}
+            />
+          )}
           {inv.type === "PROFORMA" && inv.status !== "VOID" && !inv.convertedTo && (
             <Button size="sm" onClick={convertToTaxInvoice} disabled={convert.isPending}>
               <ArrowRightLeft className="size-4" /> {convert.isPending ? "Converting..." : "Convert to tax invoice"}

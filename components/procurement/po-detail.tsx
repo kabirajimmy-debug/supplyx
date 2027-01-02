@@ -3,6 +3,7 @@
 import { useState, Suspense } from "react"
 import Link from "next/link"
 import { toast } from "sonner"
+import { useQueryClient } from "@tanstack/react-query"
 import { AlertTriangle, Download, Pencil, Send } from "lucide-react"
 
 import {
@@ -30,6 +31,7 @@ import { documentTotals, formatDate, formatMoney, lineAmounts, paymentTermsLabel
 import { buildCommercialPdf } from "@/lib/commercial-documents"
 import { incotermText, purchaseOrderPdfDoc } from "@/lib/document-builders"
 import { downloadBlob } from "@/lib/trade-documents"
+import { EmailDocumentButton } from "@/components/documents/email-document-button"
 
 export function PoDetail({ id }: { id: string }) {
   const { data: po } = usePurchaseOrder(id)
@@ -39,6 +41,7 @@ export function PoDetail({ id }: { id: string }) {
   const submitMutation = useSubmitPurchaseOrder(id)
   const decideMutation = useDecidePurchaseOrder(id)
   const sendMutation = useSendPurchaseOrder(id)
+  const queryClient = useQueryClient()
   const config = PO_STATUS_CONFIG[po.status] ?? { label: po.status, tone: "faint" as const }
   const totals = documentTotals(po.lines, { shipping: po.shippingCost })
 
@@ -51,12 +54,17 @@ export function PoDetail({ id }: { id: string }) {
     }
   }
 
+  async function buildPdf() {
+    const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
+    const blob = await buildCommercialPdf(purchaseOrderPdfDoc(po, org))
+    return { blob, fileName: `${po.poNumber}${po.revision ? `-rev${po.revision}` : ""}.pdf` }
+  }
+
   async function downloadPdf() {
     setDownloading(true)
     try {
-      const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
-      const blob = await buildCommercialPdf(purchaseOrderPdfDoc(po, org))
-      downloadBlob(blob, `${po.poNumber}${po.revision ? `-rev${po.revision}` : ""}.pdf`)
+      const { blob, fileName } = await buildPdf()
+      downloadBlob(blob, fileName)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
     } finally {
@@ -87,6 +95,18 @@ export function PoDetail({ id }: { id: string }) {
           <Button size="sm" variant="outline" onClick={downloadPdf} disabled={downloading}>
             <Download className="size-4" /> {downloading ? "Preparing..." : "PDF"}
           </Button>
+          {!["DRAFT", "PENDING_APPROVAL", "REJECTED", "CANCELLED"].includes(po.status) && (
+            <EmailDocumentButton
+              entityType="PurchaseOrder"
+              entityId={po.id}
+              label={po.status === "APPROVED" ? "Email to supplier" : "Email"}
+              defaultTo={po.supplier.contacts.map((c) => c.email)}
+              defaultSubject={`Purchase order ${po.poNumber}${po.revision ? ` (revision ${po.revision})` : ""}`}
+              defaultMessage={`Dear ${po.supplier.contacts[0]?.name ?? po.supplier.name},\n\nPlease find attached purchase order ${po.poNumber}. Kindly confirm receipt and the expected delivery date.\n\nThank you.`}
+              buildPdf={buildPdf}
+              onSent={() => queryClient.invalidateQueries({ queryKey: ["purchase-orders"] })}
+            />
+          )}
           {canEdit && (
             <Button size="sm" variant="outline" render={<Link href={`/dashboard/procurement/purchase-orders/${id}/edit`} />} nativeButton={false}>
               <Pencil className="size-4" /> {po.status === "DRAFT" ? "Edit" : "Amend"}

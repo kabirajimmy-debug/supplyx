@@ -32,7 +32,7 @@ export interface DeliveryDetail extends Omit<DeliveryListItem, "customer" | "sal
   podFileUrl: string | null
   podFileName: string | null
   createdAt: string
-  customer: { id: string; name: string; legalName: string | null; country: string; city: string | null; address: string | null; taxId: string | null; phone: string | null; contactName: string | null }
+  customer: { id: string; name: string; legalName: string | null; country: string; city: string | null; address: string | null; taxId: string | null; phone: string | null; email: string | null; contactName: string | null }
   salesOrder: { id: string; orderNumber: string; customerReference: string | null }
   warehouse: { id: string; name: string; address: string | null; city: string | null; country: string | null }
   lines: { id: string; description: string; qty: string; uom: string | null; lotNumber: string | null; expiryDate: string | null; product: { sku: string } | null }[]

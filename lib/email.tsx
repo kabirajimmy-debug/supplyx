@@ -7,6 +7,7 @@ import { OrgInviteTemplate } from "@/components/emails/org-invite-template";
 import { TransportQuoteAcceptedTemplate } from "@/components/emails/transport-quote-accepted-template";
 import { RfqInviteTemplate } from "@/components/emails/rfq-invite-template";
 import { SustainabilityRequestTemplate } from "@/components/emails/sustainability-request-template";
+import { DocumentTemplate } from "@/components/emails/document-template";
 
 // Constructed lazily (not at module load) so a missing RESEND_API_KEY only
 // breaks the actual send call, not every route that transitively imports
@@ -282,5 +283,41 @@ export async function sendResetPasswordEmail(email: string, url: string) {
   } catch (error) {
     console.error("Failed to send reset password email:", error);
     throw error;
+  }
+}
+
+/**
+ * Emails a business document (PO, invoice, delivery note...) with its PDF
+ * attached. Returns a status instead of throwing so the caller can log the
+ * outcome either way.
+ */
+export async function sendDocumentEmail(params: {
+  to: string[];
+  cc?: string[];
+  replyTo?: string | null;
+  subject: string;
+  heading: string;
+  message: string;
+  orgName: string;
+  senderName: string;
+  pdfBuffer: Buffer;
+  fileName: string;
+}): Promise<{ status: "SENT" | "FAILED" | "NOT_CONFIGURED"; id?: string; error?: string }> {
+  const resend = getResendClient();
+  if (!resend) return { status: "NOT_CONFIGURED", error: "Email sending isn't configured (RESEND_API_KEY is missing)" };
+  try {
+    const { data, error } = await resend.emails.send({
+      from: process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev",
+      to: params.to,
+      cc: params.cc && params.cc.length ? params.cc : undefined,
+      replyTo: params.replyTo || undefined,
+      subject: params.subject,
+      react: <DocumentTemplate heading={params.heading} message={params.message} orgName={params.orgName} senderName={params.senderName} />,
+      attachments: [{ filename: params.fileName, content: params.pdfBuffer }],
+    });
+    if (error) return { status: "FAILED", error: error.message };
+    return { status: "SENT", id: data?.id };
+  } catch (error) {
+    return { status: "FAILED", error: error instanceof Error ? error.message : "Send failed" };
   }
 }

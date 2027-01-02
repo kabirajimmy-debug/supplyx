@@ -41,6 +41,7 @@ export const PATCH = withApiErrors(async (request: NextRequest) => {
       businessRegNumber: data.businessRegNumber || null,
       tradeName: data.tradeName || null,
       invoiceFormat: data.invoiceFormat || null,
+      ...(data.allowSelfApproval !== undefined ? { allowSelfApproval: data.allowSelfApproval } : {}),
       ...(data.documentLogo !== undefined ? { documentLogo: data.documentLogo || null } : {}),
     },
   })

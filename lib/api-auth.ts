@@ -62,6 +62,16 @@ export function requireAiEntitlement(org: OrgWithPlan) {
   }
 }
 
+/** A business-rule refusal whose message is safe and useful to show the user (e.g. "someone else must approve this"). */
+export class ApiUserError extends Error {
+  constructor(
+    message: string,
+    public status = 400
+  ) {
+    super(message)
+  }
+}
+
 /** Wraps a route handler so ApiAuthError and unexpected errors become clean JSON responses. */
 export function withApiErrors<T extends unknown[]>(
   handler: (...args: T) => Promise<Response>
@@ -70,7 +80,7 @@ export function withApiErrors<T extends unknown[]>(
     try {
       return await handler(...args)
     } catch (error) {
-      if (error instanceof ApiAuthError) {
+      if (error instanceof ApiAuthError || error instanceof ApiUserError) {
         return NextResponse.json({ error: error.message }, { status: error.status })
       }
       if (error instanceof ZodError) {

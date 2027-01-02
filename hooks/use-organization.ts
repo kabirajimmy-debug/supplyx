@@ -30,6 +30,7 @@ export interface CompanyProfile {
   tradeName: string | null
   invoiceFormat: string | null
   documentLogo: string | null
+  allowSelfApproval: boolean
 }
 
 export function useCompanyProfile() {

@@ -19,7 +19,7 @@ export const POST = withApiErrors(async (_request: NextRequest, { params }: Para
   }
 
   const amount = po.lines.reduce((sum, line) => sum + Number(line.unitPrice) * Number(line.qty), 0)
-  const approval = await startApproval({ orgId, entityType: "PurchaseOrder", entityId: id, amount })
+  const approval = await startApproval({ orgId, entityType: "PurchaseOrder", entityId: id, amount, requestedById: user.id })
 
   const updated = await db.purchaseOrder.update({
     where: { id },

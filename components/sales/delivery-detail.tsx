@@ -21,6 +21,7 @@ import { apiFetch } from "@/lib/api-client"
 import { buildCommercialPdf } from "@/lib/commercial-documents"
 import { deliveryNotePdfDoc } from "@/lib/document-builders"
 import { downloadBlob } from "@/lib/trade-documents"
+import { EmailDocumentButton } from "@/components/documents/email-document-button"
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 4 })
 
@@ -39,11 +40,16 @@ export function DeliveryDetailView({ id }: { id: string }) {
   const [mode, setMode] = useState<"road" | "sea" | "air" | "rail">("road")
   const st = DELIVERY_STATUS_CONFIG[d.status] ?? { label: d.status, tone: "faint" as const }
 
+  async function buildPdf() {
+    const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
+    return { blob: await buildCommercialPdf(deliveryNotePdfDoc(d, org)), fileName: `${d.deliveryNumber}.pdf` }
+  }
+
   async function downloadPdf() {
     setDownloading(true)
     try {
-      const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
-      downloadBlob(await buildCommercialPdf(deliveryNotePdfDoc(d, org)), `${d.deliveryNumber}.pdf`)
+      const { blob, fileName } = await buildPdf()
+      downloadBlob(blob, fileName)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
     } finally {
@@ -104,6 +110,16 @@ export function DeliveryDetailView({ id }: { id: string }) {
           <Button size="sm" variant="outline" onClick={downloadPdf} disabled={downloading}>
             <Download className="size-4" /> {downloading ? "Preparing..." : "PDF"}
           </Button>
+          {d.status !== "CANCELLED" && (
+            <EmailDocumentButton
+              entityType="DeliveryNote"
+              entityId={d.id}
+              defaultTo={[d.customer.email]}
+              defaultSubject={`Delivery note ${d.deliveryNumber}${d.salesOrder.customerReference ? ` for your order ${d.salesOrder.customerReference}` : ""}`}
+              defaultMessage={`Dear ${d.customer.contactName ?? d.customer.name},\n\nYour goods have been dispatched. The delivery note ${d.deliveryNumber} is attached${d.trackingNumber ? ` (tracking number ${d.trackingNumber})` : ""}.\n\nThank you.`}
+              buildPdf={buildPdf}
+            />
+          )}
           {d.status === "DISPATCHED" && (
             <Button size="sm" variant="destructive" onClick={doCancel} disabled={cancel.isPending}>
               <XCircle className="size-4" /> Cancel delivery
