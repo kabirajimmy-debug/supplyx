@@ -130,6 +130,7 @@ export interface SalesInvoiceDetail extends Omit<SalesInvoiceListItem, "customer
   fiscalIssuedAt: string | null
   fiscalQrCode: string | null
   fiscalMode: string | null
+  fiscalSource: string | null
   customer: Customer
   salesOrder: { id: string; orderNumber: string; shippingAddress: string | null } | null
   lines: SalesLine[]
@@ -247,6 +248,14 @@ export function useConvertProforma(id: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: () => apiFetch<{ id: string; invoiceNumber: string }>(`/api/v1/sales-invoices/${id}/convert`, { method: "POST" }),
+    onSuccess: () => invalidate(qc),
+  })
+}
+
+export function useGenerateInternalFiscal(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiFetch(`/api/v1/sales-invoices/${id}/fiscal`, { method: "POST" }),
     onSuccess: () => invalidate(qc),
   })
 }

@@ -3,6 +3,7 @@ import { requireApiSession, withApiErrors } from "@/lib/api-auth"
 import { tenantDb } from "@/lib/tenant-db"
 import { logAudit } from "@/lib/audit"
 import { fiscalDetailsSchema } from "@/lib/validations/sales"
+import { assignInternalFiscal } from "@/lib/fiscal"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -41,8 +42,25 @@ export const PUT = withApiErrors(async (request: NextRequest, { params }: Params
       fiscalIssuedAt: issuedAt,
       fiscalQrCode: data.fiscalQrCode || null,
       fiscalMode: data.fiscalMode ?? "Online",
+      fiscalSource: "EFRIS",
     },
   })
+  await logAudit({ orgId, userId: user.id, action: "update", entityType: "SalesInvoice", entityId: id, before, after: invoice })
+  return NextResponse.json(invoice)
+})
+
+/** Give an already-issued invoice internal (SX) fiscal references, until EFRIS is connected. */
+export const POST = withApiErrors(async (_request: NextRequest, { params }: Params) => {
+  const { orgId, user } = await requireApiSession()
+  const { id } = await params
+  const db = tenantDb(orgId)
+  const before = await db.salesInvoice.findUnique({ where: { id } })
+  if (!before) return NextResponse.json({ error: "Invoice not found" }, { status: 404 })
+  if (before.type === "PROFORMA") return NextResponse.json({ error: "Proforma invoices are not fiscalised" }, { status: 400 })
+  if (before.status === "DRAFT") return NextResponse.json({ error: "Issue the invoice first; numbers are assigned on issue" }, { status: 400 })
+  if (before.status === "VOID") return NextResponse.json({ error: "This invoice is void" }, { status: 400 })
+  if (before.fiscalDocumentNumber) return NextResponse.json({ error: "This invoice already has fiscal numbers" }, { status: 409 })
+  const invoice = await assignInternalFiscal(orgId, id)
   await logAudit({ orgId, userId: user.id, action: "update", entityType: "SalesInvoice", entityId: id, before, after: invoice })
   return NextResponse.json(invoice)
 })

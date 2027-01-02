@@ -4,6 +4,7 @@ import { requireApiSession, withApiErrors } from "@/lib/api-auth"
 import { tenantDb } from "@/lib/tenant-db"
 import { logAudit } from "@/lib/audit"
 import { refreshSalesInvoiceStatus } from "@/lib/sales"
+import { assignInternalFiscal, usesEfrisLayoutFor } from "@/lib/fiscal"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -11,7 +12,7 @@ const schema = z.object({ action: z.enum(["issue", "void"]) })
 
 /** Issue a draft (locks it), or void a document issued in error (the number is kept). */
 export const POST = withApiErrors(async (request: NextRequest, { params }: Params) => {
-  const { orgId, user } = await requireApiSession()
+  const { orgId, user, org } = await requireApiSession()
   const { id } = await params
   const { action } = schema.parse(await request.json())
   const db = tenantDb(orgId)
@@ -22,6 +23,8 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
   if (action === "issue") {
     if (before.status !== "DRAFT") return NextResponse.json({ error: "Only a draft can be issued" }, { status: 400 })
     invoice = await db.salesInvoice.update({ where: { id }, data: { status: "ISSUED", issueDate: new Date() } })
+    // Until EFRIS is connected, give the invoice internal fiscal references (SX-prefixed) so the URA layout is complete.
+    if (usesEfrisLayoutFor(org)) invoice = (await assignInternalFiscal(orgId, id)) ?? invoice
     if (before.salesOrderId && before.type === "INVOICE") {
       await db.salesOrder.updateMany({ where: { id: before.salesOrderId, status: { in: ["CONFIRMED", "SHIPPED"] } }, data: { status: "INVOICED" } })
     }

@@ -17,9 +17,9 @@ import type { CompanyProfile } from "@/hooks/use-organization"
  */
 
 export function usesEfrisLayout(org: Pick<CompanyProfile, "invoiceFormat" | "country">) {
+  const c = (org.country ?? "").trim().toLowerCase()
   if (org.invoiceFormat === "URA_EFRIS") return true
   if (org.invoiceFormat === "STANDARD") return false
-  const c = (org.country ?? "").trim().toLowerCase()
   return c === "uganda" || c === "ug" || c === "uga"
 }
 
@@ -201,7 +201,7 @@ export function efrisInvoiceData(inv: SalesInvoiceDetail, org: CompanyProfile): 
       words: amountInWords(gross, inv.currency),
       currency: inv.currency,
       items: lines.length,
-      mode: fiscalised ? (inv.fiscalMode ?? "Online") : "",
+      mode: fiscalised && inv.fiscalSource !== "INTERNAL" ? (inv.fiscalMode ?? "Online") : "",
       remarks: remarks || null,
     },
     qrCode:
