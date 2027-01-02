@@ -1,5 +1,6 @@
 import { generateText } from "ai"
 import { tenantDb } from "@/lib/tenant-db"
+import { demandForecast } from "@/lib/forecast"
 import { isAiConfigured, getAiModel, NARRATION_TIMEOUT_MS } from "@/lib/ai/client"
 import { logAiSuggestion } from "@/lib/ai/log"
 
@@ -33,7 +34,7 @@ export async function computeReplenishmentSuggestions(orgId: string): Promise<Re
       where: { status: "ACTIVE", reorderPoint: { not: null } },
       include: { supplier: { select: { id: true, name: true } } },
     }),
-    db.inventoryTransaction.groupBy({ by: ["productId"], _sum: { qty: true } }),
+    db.inventoryTransaction.groupBy({ by: ["productId"], where: { stockStatus: "AVAILABLE" }, _sum: { qty: true } }),
     db.requisitionLine.findMany({
       where: { requisition: { status: { in: ["DRAFT", "PENDING_APPROVAL", "APPROVED"] } } },
       select: { productId: true },
@@ -41,6 +42,9 @@ export async function computeReplenishmentSuggestions(orgId: string): Promise<Re
   ])
 
   const stockMap = new Map(stockRows.map((r) => [r.productId, Number(r._sum.qty ?? 0)]))
+  // Order quantities from the demand forecast where there's history; otherwise the old rule of thumb.
+  const forecast = await demandForecast(orgId).catch(() => null)
+  const forecastQty = new Map((forecast?.rows ?? []).map((r) => [r.productId, r.suggestedOrderQty]))
   const inFlightProductIds = new Set(openLines.map((l) => l.productId).filter((id): id is string => !!id))
 
   const suggestions: ReplenishmentSuggestion[] = []
@@ -55,7 +59,7 @@ export async function computeReplenishmentSuggestions(orgId: string): Promise<Re
       uom: p.uom,
       onHand,
       reorderPoint: p.reorderPoint,
-      suggestedQty: (p.safetyStock ?? p.reorderPoint) * 2 || 10,
+      suggestedQty: forecastQty.get(p.id) || (p.safetyStock ?? p.reorderPoint) * 2 || 10,
       supplierId: p.supplier?.id ?? null,
       supplierName: p.supplier?.name ?? null,
       estimatedUnitCost: p.cost ? Number(p.cost) : null,

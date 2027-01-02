@@ -29,6 +29,7 @@ export const GET = withApiErrors(async (_request: NextRequest, { params }: Param
       },
       lines: { include: { product: { select: { name: true, sku: true, hsCode: true, countryOfOrigin: true, batchTracked: true, inspectOnReceipt: true } } } },
       goodsReceipts: { include: { lines: true, receivedBy: { select: { name: true } } } },
+      shippingNotices: { orderBy: { createdAt: "desc" } },
       invoices: { select: { id: true, invoiceNumber: true, amount: true, currency: true, status: true, type: true, dueDate: true } },
       deliveryWarehouse: { select: { id: true, name: true, address: true, city: true, country: true } },
       contract: { select: { id: true, title: true, contractNumber: true } },

@@ -12,6 +12,7 @@ import { Form } from "@/components/ui/form"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FormSection, NumberField, SelectField, TextAreaField, TextField } from "@/components/forms/fields"
+import { useCustomerPricing } from "@/hooks/use-price-lists"
 import { EMPTY_LINE, LineItemsEditor, type WithLines } from "@/components/forms/line-items-editor"
 import { useCompanyProfile } from "@/hooks/use-organization"
 import { useWarehousesOptions } from "@/hooks/use-warehouses"
@@ -75,6 +76,8 @@ export function SalesOrderForm({ order }: { order?: SalesOrderDetail }) {
   })
   const control = form.control
   const customerId = useWatch({ control, name: "customerId" })
+  const currencyValue = useWatch({ control, name: "currency" })
+  const { priceList, priceFor } = useCustomerPricing(customerId || undefined)
   const currency = useWatch({ control, name: "currency" })
 
   // New order: copy the customer's currency, terms, Incoterm and delivery address.
@@ -157,7 +160,13 @@ export function SalesOrderForm({ order }: { order?: SalesOrderDetail }) {
               setValue={form.setValue as unknown as UseFormSetValue<WithLines>}
               priceSource="sellingPrice"
               showTradeFields
+              priceFor={priceFor}
             />
+            {priceList && (
+              <p className="mt-2 text-xs text-ink-muted">
+                Prices from {priceList.name} ({priceList.currency}) are used for this customer{currencyValue !== priceList.currency ? ` when the order is in ${priceList.currency}` : ""}.
+              </p>
+            )}
           </CardContent>
         </Card>
         <Card>

@@ -45,13 +45,15 @@ interface Props {
   showTradeFields?: boolean
   /** Withholding tax % to show in the totals (supplier invoices). */
   withholdingPercent?: number
+  /** Customer-specific price for a product at a quantity (price lists); null falls back to the product's price. */
+  priceFor?: (productId: string, qty: number, currency: string | undefined) => { unitPrice: number; discountPercent?: number | null } | null
 }
 
 /**
  * Line items with product pick-list, unit, discount and tax per line, and a
  * live totals summary (subtotal, discount, tax per rate, shipping, total).
  */
-export function LineItemsEditor({ control, setValue, priceSource, showRequestedDate, showTradeFields, withholdingPercent }: Props) {
+export function LineItemsEditor({ control, setValue, priceSource, showRequestedDate, showTradeFields, withholdingPercent, priceFor }: Props) {
   const { fields, append, remove } = useFieldArray({ control, name: "lines" })
   const lines = useWatch({ control, name: "lines" })
   const currency = useWatch({ control, name: "currency" })
@@ -72,8 +74,10 @@ export function LineItemsEditor({ control, setValue, priceSource, showRequestedD
     if (!product) return
     setValue(`lines.${index}.description`, product.name, { shouldValidate: true })
     if (product.uom) setValue(`lines.${index}.uom`, product.uom)
-    const price = product[priceSource]
+    const special = priceFor?.(productId, Number(lines?.[index]?.qty ?? 1) || 1, currency as string | undefined)
+    const price = special ? special.unitPrice : product[priceSource]
     if (price !== null && price !== undefined) setValue(`lines.${index}.unitPrice`, Number(price))
+    if (special?.discountPercent != null) setValue(`lines.${index}.discountPercent`, Number(special.discountPercent))
     if (showTradeFields) {
       if (product.hsCode) setValue(`lines.${index}.hsCode`, product.hsCode)
       if (product.countryOfOrigin) setValue(`lines.${index}.countryOfOrigin`, product.countryOfOrigin)
@@ -90,11 +94,17 @@ export function LineItemsEditor({ control, setValue, priceSource, showRequestedD
         min="0"
         className="h-8 text-right tabular-nums"
         value={value ?? ""}
-        onChange={(e) =>
+        onChange={(e) => {
           setValue(`lines.${index}.${key}`, (e.target.value === "" ? (key === "discountPercent" ? undefined : 0) : Number(e.target.value)) as number, {
             shouldValidate: true,
           })
-        }
+          // Quantity breaks on a price list: re-price when the quantity changes.
+          const productId = lines?.[index]?.productId
+          if (key === "qty" && priceFor && productId) {
+            const special = priceFor(productId, Number(e.target.value) || 0, currency as string | undefined)
+            if (special) setValue(`lines.${index}.unitPrice`, special.unitPrice)
+          }
+        }}
       />
     )
   }

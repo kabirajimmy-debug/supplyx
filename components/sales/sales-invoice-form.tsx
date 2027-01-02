@@ -13,6 +13,7 @@ import { Form } from "@/components/ui/form"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { FormSection, NumberField, SelectField, TextAreaField, TextField } from "@/components/forms/fields"
+import { useCustomerPricing } from "@/hooks/use-price-lists"
 import { EMPTY_LINE, LineItemsEditor, type WithLines } from "@/components/forms/line-items-editor"
 import { useCompanyProfile } from "@/hooks/use-organization"
 import { useCustomersOptions, useSalesInvoicesOptions, useSaveSalesInvoice, type SalesInvoiceDetail } from "@/hooks/use-sales"
@@ -82,6 +83,7 @@ export function SalesInvoiceForm({ invoice }: { invoice?: SalesInvoiceDetail }) 
   const control = form.control
   const type = useWatch({ control, name: "type" })
   const customerId = useWatch({ control, name: "customerId" })
+  const { priceFor } = useCustomerPricing(customerId || undefined)
   const creditedInvoiceId = useWatch({ control, name: "creditedInvoiceId" })
   const issueDate = useWatch({ control, name: "issueDate" })
   const paymentTerms = useWatch({ control, name: "paymentTerms" })
@@ -210,6 +212,7 @@ export function SalesInvoiceForm({ invoice }: { invoice?: SalesInvoiceDetail }) 
               setValue={form.setValue as unknown as UseFormSetValue<WithLines>}
               priceSource="sellingPrice"
               showTradeFields
+              priceFor={priceFor}
             />
           </CardContent>
         </Card>

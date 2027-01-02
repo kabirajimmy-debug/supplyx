@@ -84,6 +84,7 @@ export interface PurchaseOrderDetail extends Omit<PurchaseOrderListItem, "lines"
   contract: { id: string; title: string; contractNumber: string | null } | null
   invoices: { id: string; invoiceNumber: string; amount: string; currency: string; status: string; type: string; dueDate: string | null }[]
   contractChecks: ContractPriceCheck[]
+  shippingNotices?: { id: string; reference: string | null; shipDate: string | null; expectedDate: string | null; carrierName: string | null; trackingNumber: string | null; notes: string | null; status: string; lines: { poLineId: string; description: string; qty: number }[]; createdAt: string }[]
   lines: PurchaseOrderLineDetail[]
   goodsReceipts: { id: string; warehouseId?: string | null; receivedAt: string; notes: string | null; receivedBy: { name: string }; lines: { poLineId: string; qtyReceived: string; condition: string | null; lotNumber?: string | null; expiryDate?: string | null; qcStatus?: string; qtyAccepted?: string | null; qtyRejected?: string | null }[] }[]
   approval: {

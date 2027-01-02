@@ -11,6 +11,7 @@ import { SUPPLIER_STATUS_CONFIG, SUPPLIER_DOCUMENT_STATUS_CONFIG } from "@/lib/s
 import { SupplierStatusActions } from "@/components/suppliers/supplier-status-actions"
 import { SupplierSustainabilityCard } from "@/components/suppliers/supplier-sustainability-card"
 import { SupplierNetworkCard } from "@/components/suppliers/supplier-network-card"
+import { SupplierPortalCard } from "@/components/suppliers/supplier-portal-card"
 
 function ScoreCard({ label, value }: { label: string; value: number }) {
   return (
@@ -141,6 +142,8 @@ export function SupplierDetail({ id }: { id: string }) {
             )}
           </CardContent>
         </Card>
+
+        <SupplierPortalCard supplierId={id} />
 
         <SupplierSustainabilityCard supplierId={id} />
 

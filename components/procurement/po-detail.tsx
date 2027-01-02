@@ -310,6 +310,29 @@ export function PoDetail({ id }: { id: string }) {
         </Card>
       )}
 
+      {(po.shippingNotices?.length ?? 0) > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Shipments announced by the supplier</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            {po.shippingNotices!.map((n) => (
+              <div key={n.id} className="border-b border-border/60 pb-2 last:border-0">
+                <p className="text-ink">
+                  {n.reference ? `Delivery note ${n.reference}` : "Shipment"} · shipped {n.shipDate ? formatDate(n.shipDate) : formatDate(n.createdAt)}
+                  {n.expectedDate && ` · arriving ${formatDate(n.expectedDate)}`}
+                </p>
+                <p className="text-xs text-ink-muted">
+                  {[n.carrierName, n.trackingNumber].filter(Boolean).join(" · ")}
+                  {n.lines.length > 0 && ` · ${n.lines.map((l) => `${l.description} × ${l.qty}`).join(", ")}`}
+                  {n.notes && ` · ${n.notes}`}
+                </p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {po.goodsReceipts.length > 0 && (
         <Card>
           <CardHeader>

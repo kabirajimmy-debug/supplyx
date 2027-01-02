@@ -117,6 +117,9 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
     })
   }
 
+  // Goods have arrived: shipments the supplier announced are now received.
+  await db.advanceShippingNotice.updateMany({ where: { poId, status: "IN_TRANSIT" }, data: { status: "RECEIVED" } })
+
   const refreshedLines = await db.pOLine.findMany({ where: { poId } })
   const fullyReceived = refreshedLines.every((l) => Number(l.receivedQty) >= Number(l.qty))
   const partiallyReceived = refreshedLines.some((l) => Number(l.receivedQty) > 0)

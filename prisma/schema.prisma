@@ -188,6 +188,9 @@ model Organization {
   customerReturns CustomerReturn[]
   supplierReturns SupplierReturn[]
 
+  advanceShippingNotices AdvanceShippingNotice[]
+  priceLists             PriceList[]
+
   @@map("organizations")
 }
 
@@ -491,8 +494,13 @@ model Supplier {
   // Commercial terms
   moq          Int?
   leadTimeDays Int?
-  incoterms    String?
-  currency     String?
+
+  // Secret link to the supplier portal (no login): view POs, acknowledge,
+  // send shipping notices and invoices. Null = portal off; regenerate to revoke.
+  portalToken     String?
+  portalEnabledAt DateTime?
+  incoterms       String?
+  currency        String?
 
   // Bank details (payment)
   bankName          String?
@@ -552,9 +560,12 @@ model Supplier {
 
   returns SupplierReturn[]
 
+  shippingNotices AdvanceShippingNotice[]
+
   @@unique([orgId, name])
   @@index([orgId, status])
   @@index([linkedOrgId])
+  @@index([portalToken])
   @@map("suppliers")
 }
 
@@ -704,6 +715,8 @@ model Product {
 
   customerReturnLines CustomerReturnLine[]
   supplierReturnLines SupplierReturnLine[]
+
+  priceListItems PriceListItem[]
 
   @@unique([orgId, sku])
   @@index([orgId, status])
@@ -1060,6 +1073,8 @@ model PurchaseOrder {
 
   supplierReturns SupplierReturn[]
 
+  shippingNotices AdvanceShippingNotice[]
+
   @@unique([orgId, poNumber])
   @@unique([quotationId]) // one PO per awarded quotation — blocks double-clicking "Generate PO" into duplicate orders
   @@index([orgId, status])
@@ -1196,6 +1211,7 @@ model SupplierInvoice {
   fileUrl                String?
   fileName               String?
   notes                  String?
+  submittedViaPortal     Boolean           @default(false)
   fiscalDocumentNumber   String?
   fiscalVerificationCode String?
   fiscalDeviceNumber     String?
@@ -1407,6 +1423,9 @@ model Customer {
   salesInvoices SalesInvoice[]
 
   returns CustomerReturn[]
+
+  priceListId String?
+  priceList   PriceList? @relation(fields: [priceListId], references: [id])
 
   @@unique([orgId, name])
   @@index([orgId, status])
@@ -4798,4 +4817,68 @@ model SupplierReturnLine {
 
   @@index([returnId])
   @@map("supplier_return_lines")
+}
+
+/// Advance shipping notice sent by a supplier through the portal.
+model AdvanceShippingNotice {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  poId       String
+  po         PurchaseOrder @relation(fields: [poId], references: [id])
+  supplierId String
+  supplier   Supplier      @relation(fields: [supplierId], references: [id])
+
+  reference      String? // supplier's dispatch / delivery note number
+  shipDate       DateTime?
+  expectedDate   DateTime?
+  carrierName    String?
+  trackingNumber String?
+  notes          String?
+  lines          Json // [{ poLineId, description, qty }]
+  status         String    @default("IN_TRANSIT") // IN_TRANSIT | RECEIVED | CANCELLED
+  createdAt      DateTime  @default(now())
+
+  @@index([orgId, poId])
+  @@map("advance_shipping_notices")
+}
+
+/// Customer-specific prices. A customer on a price list gets these prices
+/// (by quantity break) instead of the product's standard selling price.
+model PriceList {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  name      String
+  currency  String
+  active    Boolean   @default(true)
+  validFrom DateTime?
+  validTo   DateTime?
+  notes     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  items     PriceListItem[]
+  customers Customer[]
+
+  @@unique([orgId, name])
+  @@map("price_lists")
+}
+
+model PriceListItem {
+  id          String    @id @default(cuid())
+  priceListId String
+  priceList   PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+
+  productId       String
+  product         Product  @relation(fields: [productId], references: [id])
+  minQty          Decimal  @default(1) @db.Decimal(14, 4)
+  unitPrice       Decimal  @db.Decimal(14, 4)
+  discountPercent Decimal? @db.Decimal(6, 3)
+
+  @@unique([priceListId, productId, minQty])
+  @@index([priceListId])
+  @@map("price_list_items")
 }

@@ -92,6 +92,8 @@ const TENANT_SCOPED_MODELS: Record<string, { field: string; allowNullOrg?: boole
   JournalEntry: { field: "orgId" },
   CustomerReturn: { field: "orgId" },
   SupplierReturn: { field: "orgId" },
+  AdvanceShippingNotice: { field: "orgId" },
+  PriceList: { field: "orgId" },
   DocumentEmail: { field: "orgId" },
 }
 
