@@ -29,6 +29,7 @@ export interface CompanyProfile {
   businessRegNumber: string | null
   tradeName: string | null
   invoiceFormat: string | null
+  documentLogo: string | null
 }
 
 export function useCompanyProfile() {

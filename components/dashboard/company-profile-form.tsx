@@ -1,6 +1,7 @@
 "use client"
 
-import { useForm } from "react-hook-form"
+import { LogoField } from "@/components/dashboard/logo-field"
+import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { toast } from "sonner"
 
@@ -45,8 +46,11 @@ export function CompanyProfileForm() {
       businessRegNumber: profile.businessRegNumber ?? "",
       tradeName: profile.tradeName ?? "",
       invoiceFormat: (profile.invoiceFormat ?? "") as CompanyProfileInput["invoiceFormat"],
+      documentLogo: profile.documentLogo ?? "",
     },
   })
+
+  const logo = useWatch({ control: form.control, name: "documentLogo" })
 
   async function onSubmit(data: CompanyProfileInput) {
     try {
@@ -161,6 +165,10 @@ export function CompanyProfileForm() {
               Printed on purchase orders, sales invoices and contracts you send to partners abroad. The base currency is what
               reports convert foreign-currency documents into.
             </p>
+            <LogoField
+              value={logo ?? ""}
+              onChange={(v) => form.setValue("documentLogo", v, { shouldDirty: true })}
+            />
             <FormSection title="Legal identity">
               <TextField control={form.control} name="legalName" label="Registered legal name" placeholder="e.g. Acme Trading Ltd" />
               <TextField control={form.control} name="tradeName" label="Trade name" placeholder="If different from the legal name" />

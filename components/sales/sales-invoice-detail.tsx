@@ -3,12 +3,13 @@
 import { useState } from "react"
 import Link from "next/link"
 import { toast } from "sonner"
-import { Download, Pencil, Plus } from "lucide-react"
+import { ChevronDown, Download, Pencil, Plus } from "lucide-react"
 
 import { useDeleteCustomerPayment, useRecordCustomerPayment, useSalesInvoice, useSalesInvoiceAction } from "@/hooks/use-sales"
 import { useCompanyProfile, type CompanyProfile } from "@/hooks/use-organization"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { StatusBadge } from "@/components/status-badge"
 import { DetailGrid } from "@/components/forms/detail-grid"
 import { TotalsSummary } from "@/components/forms/line-items-editor"
@@ -50,11 +51,11 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
     }
   }
 
-  async function downloadPdf() {
+  async function downloadPdf(format: "URA_EFRIS" | "STANDARD") {
     setDownloading(true)
     try {
       const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
-      const blob = usesEfrisLayout(org) ? await buildEfrisInvoicePdf(inv, org) : await buildCommercialPdf(salesInvoicePdfDoc(inv, org))
+      const blob = format === "URA_EFRIS" ? await buildEfrisInvoicePdf(inv, org) : await buildCommercialPdf(salesInvoicePdfDoc(inv, org))
       downloadBlob(blob, `${inv.invoiceNumber}.pdf`)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
@@ -83,9 +84,25 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={downloadPdf} disabled={downloading}>
-            <Download className="size-4" /> {downloading ? "Preparing..." : "PDF"}
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button size="sm" variant="outline" disabled={downloading} />}>
+              <Download className="size-4" /> {downloading ? "Preparing..." : "PDF"} <ChevronDown className="size-3.5" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              <DropdownMenuLabel>Choose a format</DropdownMenuLabel>
+              {(usesEfrisLayout(org) ? (["URA_EFRIS", "STANDARD"] as const) : (["STANDARD", "URA_EFRIS"] as const)).map((f, i) => (
+                <DropdownMenuItem key={f} onClick={() => downloadPdf(f)} className="flex-col items-start gap-0">
+                  <span className="font-medium">
+                    {f === "URA_EFRIS" ? "URA EFRIS format" : "Standard format"}
+                    {i === 0 && <span className="ml-1.5 text-xs font-normal text-ink-faint">(default)</span>}
+                  </span>
+                  <span className="text-xs text-ink-muted">
+                    {f === "URA_EFRIS" ? "Sections A–F, tax categories, QR code" : "Letterhead, bill/ship-to, bank details"}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
           {inv.status === "DRAFT" && (
             <>
               <Button size="sm" variant="outline" render={<Link href={`/dashboard/sales/invoices/${id}/edit`} />} nativeButton={false}>

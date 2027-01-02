@@ -113,7 +113,10 @@ export interface EfrisInvoiceData {
   lines: { no: number; item: string; qty: string; uom: string; unitPrice: string; total: string; category: string }[]
   taxes: { category: string; net: string; tax: string; gross: string }[]
   summary: { net: string; tax: string; other: string | null; gross: string; words: string; currency: string; items: number; mode: string; remarks: string | null }
-  qrCode: string | null
+  /** Fiscal QR from URA when recorded; otherwise our own QR with the document's key details */
+  qrCode: string
+  qrIsFiscal: boolean
+  logo: string | null
 }
 
 /** Maps a sales invoice to the EFRIS layout (pure; easy to test). */
@@ -196,11 +199,25 @@ export function efrisInvoiceData(inv: SalesInvoiceDetail, org: CompanyProfile): 
       mode: fiscalised ? (inv.fiscalMode ?? "Online") : "",
       remarks: remarks || null,
     },
-    qrCode: inv.fiscalQrCode,
+    qrCode:
+      inv.fiscalQrCode ||
+      [
+        `${isProforma ? "PROFORMA INVOICE" : isCredit ? "CREDIT NOTE" : "TAX INVOICE"} ${inv.invoiceNumber}`,
+        `Seller: ${org.legalName || org.name}${(inv.sellerTaxId ?? org.taxId) ? ` TIN ${inv.sellerTaxId ?? org.taxId}` : ""}`,
+        `Buyer: ${inv.customer.legalName || inv.customer.name}${(inv.buyerTaxId ?? inv.customer.taxId) ? ` TIN ${inv.buyerTaxId ?? inv.customer.taxId}` : ""}`,
+        `Date: ${ddmmyyyy(issued)}`,
+        `Total: ${inv.currency} ${fmt(gross)}`,
+        inv.fiscalDocumentNumber ? `FDN: ${inv.fiscalDocumentNumber}` : null,
+        inv.fiscalVerificationCode ? `Verification code: ${inv.fiscalVerificationCode}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    qrIsFiscal: !!inv.fiscalQrCode,
+    logo: org.documentLogo ?? null,
   }
 }
 
-function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string | null }) {
+function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string }) {
   const cell = (width: string, last = false) => [s.cell, { width }, last ? { borderRightWidth: 0 } : {}]
   return (
     <Document title={`${d.title} ${d.seller.reference}`}>
@@ -212,8 +229,13 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string | 
         )}
         <Text style={s.pageNo} render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} fixed />
         <View style={s.table}>
-          <View style={s.row}>
-            <Text style={[s.title, { width: "100%" }]}>{d.title}</Text>
+          <View style={[s.row, { alignItems: "center", minHeight: 34 }]}>
+            <View style={{ width: "25%", paddingLeft: 6, paddingVertical: 3 }}>
+              {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
+              {d.logo && <Image src={d.logo} style={{ maxWidth: 90, maxHeight: 40, objectFit: "contain", objectPositionX: 0 }} />}
+            </View>
+            <Text style={[s.title, { width: "50%" }]}>{d.title}</Text>
+            <View style={{ width: "25%" }} />
           </View>
 
           <SectionRow>Section A: Seller&apos;s Details</SectionRow>
@@ -295,15 +317,13 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string | 
           <Row summary label="Mode:" value={d.summary.mode} />
           <Row summary label="Remarks:" value={d.summary.remarks} />
 
-          {qrImage && (
-            <View style={s.row} wrap={false}>
-              <View style={s.qrBox}>
-                {/* react-pdf's Image has no alt prop */}
-                {/* eslint-disable-next-line jsx-a11y/alt-text */}
-                <Image src={qrImage} style={s.qr} />
-              </View>
+          <View style={s.row} wrap={false}>
+            <View style={s.qrBox}>
+              {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
+              <Image src={qrImage} style={s.qr} />
+              {!d.qrIsFiscal && <Text style={{ fontSize: 6.5, color: "#555", marginTop: 3 }}>Scan for document details</Text>}
             </View>
-          )}
+          </View>
           <View style={s.row}>
             <Text style={s.end}>*** END OF {d.title} ***</Text>
           </View>
@@ -315,6 +335,6 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string | 
 
 export async function buildEfrisInvoicePdf(inv: SalesInvoiceDetail, org: CompanyProfile): Promise<Blob> {
   const d = efrisInvoiceData(inv, org)
-  const qrImage = d.qrCode ? await QRCode.toDataURL(d.qrCode, { margin: 0, width: 300, errorCorrectionLevel: "M" }) : null
+  const qrImage = await QRCode.toDataURL(d.qrCode, { margin: 0, width: 300, errorCorrectionLevel: "M" })
   return pdf(<EfrisDocument d={d} qrImage={qrImage} />).toBlob()
 }

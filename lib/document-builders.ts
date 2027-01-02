@@ -82,6 +82,7 @@ export function purchaseOrderPdfDoc(po: PurchaseOrderDetail, org: CompanyProfile
       { label: "Accepted by (supplier)" },
     ],
     footer: org.documentFooter,
+    logo: org.documentLogo,
   }
 }
 
@@ -154,6 +155,7 @@ export function contractPdfDoc(c: ContractDetail, org: CompanyProfile): PdfDoc {
       { label: `For ${c.supplier.name}`, name: c.supplierSignatoryName, title: c.supplierSignatoryTitle },
     ],
     footer: org.documentFooter,
+    logo: org.documentLogo,
   }
 }
 
@@ -211,6 +213,7 @@ export function salesOrderPdfDoc(o: SalesOrderDetail, org: CompanyProfile): PdfD
     totals: documentTotals(lines, { shipping: o.shippingCost }),
     sections: [{ title: "Notes", body: o.notes }],
     footer: org.documentFooter,
+    logo: org.documentLogo,
   }
 }
 
@@ -254,5 +257,6 @@ export function salesInvoicePdfDoc(inv: SalesInvoiceDetail, org: CompanyProfile)
       },
     ],
     footer: org.documentFooter,
+    logo: org.documentLogo,
   }
 }

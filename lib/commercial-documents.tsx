@@ -1,4 +1,4 @@
-import { Document, Page, Text, View, StyleSheet, pdf } from "@react-pdf/renderer"
+import { Document, Image, Page, Text, View, StyleSheet, pdf } from "@react-pdf/renderer"
 import { formatDate, formatMoney, lineAmounts, type DocumentTotals } from "@/lib/commerce"
 
 /**
@@ -44,12 +44,15 @@ export interface PdfDoc {
   bank?: (string | null | undefined)[]
   signatures?: { label: string; name?: string | null; title?: string | null }[]
   footer?: string | null
+  /** Company logo as a PNG/JPEG data URL */
+  logo?: string | null
 }
 
 const styles = StyleSheet.create({
   page: { paddingTop: 32, paddingBottom: 48, paddingHorizontal: 32, fontSize: 8, fontFamily: "Helvetica", color: "#1A1A1A" },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 },
   issuerName: { fontSize: 13, fontWeight: 700 },
+  logo: { maxWidth: 160, maxHeight: 56, objectFit: "contain", objectPositionX: 0, marginBottom: 6 },
   issuerLine: { fontSize: 8, color: "#3A3630", marginTop: 1 },
   titleBlock: { alignItems: "flex-end" },
   title: { fontSize: 16, fontWeight: 700, letterSpacing: 1 },
@@ -121,6 +124,8 @@ function CommercialDocument({ doc }: { doc: PdfDoc }) {
 
         <View style={styles.header}>
           <View style={{ maxWidth: "55%" }}>
+            {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
+            {doc.logo && <Image src={doc.logo} style={styles.logo} />}
             <Text style={styles.issuerName}>{doc.issuer.name}</Text>
             {doc.issuer.lines.filter(Boolean).map((line, i) => (
               <Text key={i} style={styles.issuerLine}>

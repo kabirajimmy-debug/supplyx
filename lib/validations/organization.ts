@@ -28,6 +28,12 @@ export const companyProfileSchema = z.object({
   businessRegNumber: optional,
   tradeName: optional,
   invoiceFormat: z.enum(["STANDARD", "URA_EFRIS"]).optional().or(z.literal("")),
+  documentLogo: z
+    .string()
+    .max(700_000, "Logo is too large")
+    .regex(/^data:image\/(png|jpeg);base64,/, "Logo must be a PNG or JPEG image")
+    .optional()
+    .or(z.literal("")),
 })
 
 export type CompanyProfileInput = z.infer<typeof companyProfileSchema>

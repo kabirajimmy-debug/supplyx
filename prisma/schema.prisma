@@ -162,6 +162,7 @@ model Organization {
   businessRegNumber   String? // company registration number (e.g. URA BRN)
   tradeName           String?
   invoiceFormat       String? // STANDARD | URA_EFRIS; null = automatic (Uganda -> URA_EFRIS)
+  documentLogo        String? @db.Text // company logo for printed documents, as a resized PNG data URL
 
   taxRates         TaxRate[]
   exchangeRates    ExchangeRate[]

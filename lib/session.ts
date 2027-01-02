@@ -11,7 +11,8 @@ type SessionUser = Awaited<ReturnType<typeof querySessionUser>>
 function querySessionUser(userId: string) {
   return prisma.user.findUnique({
     where: { id: userId },
-    include: { role: true, org: { include: { subscriptionPlan: true } } },
+    // The document logo can be hundreds of KB; only the company settings endpoint loads it.
+    include: { role: true, org: { omit: { documentLogo: true }, include: { subscriptionPlan: true } } },
   })
 }
 

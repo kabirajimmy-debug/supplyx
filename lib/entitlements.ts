@@ -8,7 +8,8 @@ import type { Organization, SubscriptionPlan, OrganizationStatus } from "@/gener
  * booleans/strings these return.
  */
 
-export type OrgWithPlan = Organization & { subscriptionPlan: SubscriptionPlan | null }
+// documentLogo is left out of session loads (it can be large), so callers never rely on it.
+export type OrgWithPlan = Omit<Organization, "documentLogo"> & { documentLogo?: string | null; subscriptionPlan: SubscriptionPlan | null }
 
 /** Every module/feature key this org currently has access to: the plan's defaults, with per-org overrides applied on top (override wins either direction). */
 export function resolveEntitlements(org: OrgWithPlan): Set<string> {

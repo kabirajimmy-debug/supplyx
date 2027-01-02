@@ -5,8 +5,9 @@ import { logAudit } from "@/lib/audit"
 import { companyProfileSchema } from "@/lib/validations/organization"
 
 export const GET = withApiErrors(async () => {
-  const { org } = await requireApiSession()
-  return NextResponse.json(org)
+  const { orgId, org } = await requireApiSession()
+  const logo = await tenantDb(orgId).organization.findUnique({ where: { id: orgId }, select: { documentLogo: true } })
+  return NextResponse.json({ ...org, documentLogo: logo?.documentLogo ?? null })
 })
 
 export const PATCH = withApiErrors(async (request: NextRequest) => {
@@ -40,6 +41,7 @@ export const PATCH = withApiErrors(async (request: NextRequest) => {
       businessRegNumber: data.businessRegNumber || null,
       tradeName: data.tradeName || null,
       invoiceFormat: data.invoiceFormat || null,
+      ...(data.documentLogo !== undefined ? { documentLogo: data.documentLogo || null } : {}),
     },
   })
 
