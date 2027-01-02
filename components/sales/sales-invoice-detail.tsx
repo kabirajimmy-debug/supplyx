@@ -54,7 +54,7 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
     setDownloading(true)
     try {
       const org = await apiFetch<CompanyProfile>("/api/v1/settings/company")
-      const blob = usesEfrisLayout(org, inv.type) ? await buildEfrisInvoicePdf(inv, org) : await buildCommercialPdf(salesInvoicePdfDoc(inv, org))
+      const blob = usesEfrisLayout(org) ? await buildEfrisInvoicePdf(inv, org) : await buildCommercialPdf(salesInvoicePdfDoc(inv, org))
       downloadBlob(blob, `${inv.invoiceNumber}.pdf`)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't build the PDF")
@@ -155,7 +155,7 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
         </CardContent>
       </Card>
 
-      {usesEfrisLayout(org, inv.type) && inv.status !== "VOID" && <FiscalDetailsCard inv={inv} />}
+      {usesEfrisLayout(org) && inv.type !== "PROFORMA" && inv.status !== "VOID" && <FiscalDetailsCard inv={inv} />}
 
       <Card>
         <CardHeader>

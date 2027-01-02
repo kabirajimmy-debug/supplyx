@@ -16,8 +16,7 @@ import type { CompanyProfile } from "@/hooks/use-organization"
  * invoices itself. Until an FDN is recorded the PDF is marked NOT FISCALISED.
  */
 
-export function usesEfrisLayout(org: Pick<CompanyProfile, "invoiceFormat" | "country">, type: string) {
-  if (type === "PROFORMA") return false
+export function usesEfrisLayout(org: Pick<CompanyProfile, "invoiceFormat" | "country">) {
   if (org.invoiceFormat === "URA_EFRIS") return true
   if (org.invoiceFormat === "STANDARD") return false
   const c = (org.country ?? "").trim().toLowerCase()
@@ -107,6 +106,7 @@ export interface EfrisInvoiceData {
   title: string
   watermark: string | null
   fiscalised: boolean
+  proforma: boolean
   seller: { brn: string | null; tin: string | null; legalName: string; tradeName: string; address: string; reference: string; servedBy: string | null }
   ura: { documentType: string; date: string; time: string; deviceNumber: string | null; fdn: string | null; verificationCode: string | null }
   buyer: { tin: string | null; name: string }
@@ -122,7 +122,8 @@ export function efrisInvoiceData(inv: SalesInvoiceDetail, org: CompanyProfile): 
   const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })
   const fmtQty = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 4 })
   const isCredit = inv.type === "CREDIT_NOTE"
-  const fiscalised = !!inv.fiscalDocumentNumber
+  const isProforma = inv.type === "PROFORMA"
+  const fiscalised = !isProforma && !!inv.fiscalDocumentNumber
   const issued = new Date(inv.fiscalIssuedAt ?? inv.issueDate)
 
   const byCategory = new Map<string, { net: number; tax: number }>()
@@ -160,9 +161,10 @@ export function efrisInvoiceData(inv: SalesInvoiceDetail, org: CompanyProfile): 
     .join(". ")
 
   return {
-    title: isCredit ? (fiscalised ? "e-CREDIT NOTE" : "CREDIT NOTE") : fiscalised ? "e-INVOICE/TAX INVOICE" : "TAX INVOICE",
-    watermark: inv.status === "DRAFT" ? "DRAFT" : inv.status === "VOID" ? "VOID" : fiscalised ? null : "NOT FISCALISED",
+    title: isProforma ? "PROFORMA INVOICE" : isCredit ? (fiscalised ? "e-CREDIT NOTE" : "CREDIT NOTE") : fiscalised ? "e-INVOICE/TAX INVOICE" : "TAX INVOICE",
+    watermark: inv.status === "DRAFT" ? "DRAFT" : inv.status === "VOID" ? "VOID" : fiscalised || isProforma ? null : "NOT FISCALISED",
     fiscalised,
+    proforma: isProforma,
     seller: {
       brn: org.businessRegNumber,
       tin: inv.sellerTaxId ?? org.taxId,
@@ -173,7 +175,7 @@ export function efrisInvoiceData(inv: SalesInvoiceDetail, org: CompanyProfile): 
       servedBy: inv.servedBy,
     },
     ura: {
-      documentType: isCredit ? "Credit Note" : "Original",
+      documentType: isProforma ? "Proforma" : isCredit ? "Credit Note" : "Original",
       date: ddmmyyyy(issued),
       time: hhmmss(issued),
       deviceNumber: inv.fiscalDeviceNumber,
@@ -230,7 +232,12 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string | 
           <Row label="Device Number:" value={d.ura.deviceNumber} />
           <Row label="Fiscal Document Number:" value={d.ura.fdn} />
           <Row label="Verification Code:" value={d.ura.verificationCode} />
-          {!d.fiscalised && (
+          {d.proforma && (
+            <View style={s.row}>
+              <Text style={s.notice}>Proforma invoice: a quotation, not a tax invoice and not a demand for payment. A fiscalised tax invoice is issued on supply.</Text>
+            </View>
+          )}
+          {!d.fiscalised && !d.proforma && (
             <View style={s.row}>
               <Text style={s.notice}>Not yet fiscalised with URA EFRIS. This document is not a valid tax invoice until a Fiscal Document Number is issued.</Text>
             </View>
@@ -288,13 +295,15 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string | 
           <Row summary label="Mode:" value={d.summary.mode} />
           <Row summary label="Remarks:" value={d.summary.remarks} />
 
-          <View style={s.row} wrap={false}>
-            <View style={s.qrBox}>
-              {/* react-pdf's Image has no alt prop */}
-              {/* eslint-disable-next-line jsx-a11y/alt-text */}
-              {qrImage ? <Image src={qrImage} style={s.qr} /> : <View style={s.qr} />}
+          {qrImage && (
+            <View style={s.row} wrap={false}>
+              <View style={s.qrBox}>
+                {/* react-pdf's Image has no alt prop */}
+                {/* eslint-disable-next-line jsx-a11y/alt-text */}
+                <Image src={qrImage} style={s.qr} />
+              </View>
             </View>
-          </View>
+          )}
           <View style={s.row}>
             <Text style={s.end}>*** END OF {d.title} ***</Text>
           </View>
