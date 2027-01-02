@@ -23,8 +23,10 @@ export function netUnitPrice(line: { unitPrice: unknown; discountPercent?: unkno
  * the PO, else the stored rate for the date. Null when neither is known.
  */
 export async function poBaseRate(orgId: string, po: { currency: string; exchangeRate: unknown }, onDate = new Date()) {
+  const base = await baseCurrencyOf(orgId)
+  if (po.currency === base) return 1
   if (po.exchangeRate != null && Number(po.exchangeRate) > 0) return Number(po.exchangeRate)
-  return getRate(orgId, po.currency, await baseCurrencyOf(orgId), onDate)
+  return getRate(orgId, po.currency, base, onDate)
 }
 
 export type LandedCostMethod = "VALUE" | "QUANTITY" | "WEIGHT"
@@ -69,7 +71,7 @@ export async function allocateLandedCost(params: {
   if (lines.length === 0) throw new ApiUserError("Nothing has been received on this PO yet. Receive the goods first, then add landed costs.", 400)
 
   const base = await baseCurrencyOf(params.orgId)
-  const rate = params.exchangeRate && params.exchangeRate > 0 ? params.exchangeRate : await getRate(params.orgId, params.currency, base)
+  const rate = params.currency === base ? 1 : params.exchangeRate && params.exchangeRate > 0 ? params.exchangeRate : await getRate(params.orgId, params.currency, base)
   if (rate == null) throw new ApiUserError(`No exchange rate from ${params.currency} to ${base}. Enter the rate or add one in Settings.`, 400)
   const poRate = (await poBaseRate(params.orgId, po)) ?? 1
 

@@ -182,6 +182,9 @@ model Organization {
 
   landedCosts LandedCost[]
 
+  ledgerAccounts LedgerAccount[]
+  journalEntries JournalEntry[]
+
   @@map("organizations")
 }
 
@@ -294,6 +297,8 @@ model User {
   deliveryNotesCreated DeliveryNote[] @relation("DeliveryNoteCreatedBy")
 
   landedCostsCreated LandedCost[] @relation("LandedCostCreatedBy")
+
+  journalEntriesCreated JournalEntry[] @relation("JournalEntryCreatedBy")
 
   @@index([orgId])
   @@map("users")
@@ -4588,4 +4593,60 @@ model DocumentEmail {
 
   @@index([orgId, entityType, entityId])
   @@map("document_emails")
+}
+
+/// Extra ledger accounts a company adds on top of the built-in chart
+/// (lib/ledger.ts SYSTEM_ACCOUNTS), used in manual journals.
+model LedgerAccount {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  code      String
+  name      String
+  type      String // ASSET | LIABILITY | EQUITY | INCOME | EXPENSE
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([orgId, code])
+  @@map("ledger_accounts")
+}
+
+/// Manual journal: opening balances, accruals, corrections. Everything else
+/// in the ledger is derived from the documents themselves.
+model JournalEntry {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  entryNumber String
+  date        DateTime
+  memo        String
+  reference   String?
+  status      String    @default("POSTED") // POSTED | REVERSED
+  reversedAt  DateTime?
+
+  createdById String
+  createdBy   User     @relation("JournalEntryCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  lines JournalLine[]
+
+  @@unique([orgId, entryNumber])
+  @@index([orgId, date])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id      String       @id @default(cuid())
+  entryId String
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  accountCode String
+  description String?
+  debit       Decimal @default(0) @db.Decimal(16, 2)
+  credit      Decimal @default(0) @db.Decimal(16, 2)
+
+  @@index([entryId])
+  @@map("journal_lines")
 }

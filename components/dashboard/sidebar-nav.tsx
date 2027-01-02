@@ -233,7 +233,22 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Finance",
-    modules: [{ label: "Finance", href: "/dashboard/finance", icon: Landmark, color: "text-green", moduleKey: "finance" }],
+    modules: [
+      {
+        label: "Finance",
+        href: "/dashboard/finance",
+        icon: Landmark,
+        color: "text-green",
+        moduleKey: "finance",
+        items: [
+          { label: "Supplier Bills", href: "/dashboard/finance", exact: true },
+          { label: "Receivables & Payables", href: "/dashboard/finance/ageing" },
+          { label: "Statements", href: "/dashboard/finance/statements" },
+          { label: "General Ledger", href: "/dashboard/finance/ledger", exact: true },
+          { label: "Journals", href: "/dashboard/finance/ledger/journals" },
+        ],
+      },
+    ],
   },
   {
     label: "Analytics",
