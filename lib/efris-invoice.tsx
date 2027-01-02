@@ -67,8 +67,8 @@ const s = StyleSheet.create({
   cell: { paddingHorizontal: 3, paddingVertical: 2, borderRightWidth: 1, borderColor: B },
   head: { fontFamily: "Helvetica-Bold" },
   notice: { paddingHorizontal: 3, paddingVertical: 3, width: "100%", fontSize: 8, textAlign: "center" },
-  qrBox: { alignItems: "center", paddingVertical: 10, width: "100%" },
-  qr: { width: 96, height: 96 },
+  qrBox: { alignItems: "center", paddingVertical: 8, width: "100%" },
+  qr: { width: 76, height: 76 }, // about the size of the QR on URA's e-invoice
   end: { paddingVertical: 3, textAlign: "center", fontFamily: "Helvetica-Bold", width: "100%" },
   watermark: { position: "absolute", top: 360, left: 60, fontSize: 64, color: "#EEEEEE", transform: "rotate(-30deg)", fontFamily: "Helvetica-Bold" },
 })
@@ -342,8 +342,23 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string })
   )
 }
 
+/**
+ * URA's QR is small and fine-grained. Short content would give a coarse
+ * 21x21 code that looks out of place, so use at least QR version 8 (49x49
+ * modules); longer content grows the version automatically. Rendered large
+ * then scaled down so the modules stay sharp when printed.
+ */
+async function qrDataUrl(content: string) {
+  const opts = { margin: 0, width: 600, errorCorrectionLevel: "M" as const }
+  try {
+    return await QRCode.toDataURL(content, { ...opts, version: 8 })
+  } catch {
+    return QRCode.toDataURL(content, opts) // too long for version 8: let the library pick
+  }
+}
+
 export async function buildEfrisInvoicePdf(inv: SalesInvoiceDetail, org: CompanyProfile): Promise<Blob> {
   const d = efrisInvoiceData(inv, org)
-  const qrImage = await QRCode.toDataURL(d.qrCode, { margin: 0, width: 300, errorCorrectionLevel: "M" })
+  const qrImage = await qrDataUrl(d.qrCode)
   return pdf(<EfrisDocument d={d} qrImage={qrImage} />).toBlob()
 }
