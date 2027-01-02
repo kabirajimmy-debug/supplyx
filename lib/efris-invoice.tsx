@@ -127,7 +127,12 @@ export function efrisInvoiceData(inv: SalesInvoiceDetail, org: CompanyProfile): 
   const isCredit = inv.type === "CREDIT_NOTE"
   const isProforma = inv.type === "PROFORMA"
   const fiscalised = !isProforma && !!inv.fiscalDocumentNumber
-  const issued = new Date(inv.fiscalIssuedAt ?? inv.issueDate)
+  // Invoice dates are stored without a time; until URA's issue time is recorded, use the time the document was created.
+  const issued = inv.fiscalIssuedAt ? new Date(inv.fiscalIssuedAt) : new Date(inv.issueDate)
+  if (!inv.fiscalIssuedAt && inv.createdAt) {
+    const created = new Date(inv.createdAt)
+    issued.setHours(created.getHours(), created.getMinutes(), created.getSeconds())
+  }
 
   const byCategory = new Map<string, { net: number; tax: number }>()
   const lines = inv.lines.map((l, i) => {

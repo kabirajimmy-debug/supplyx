@@ -22,7 +22,14 @@ export const GET = withApiErrors(async (_request: NextRequest, { params }: Param
     },
   })
   if (!invoice) return NextResponse.json({ error: "Invoice not found" }, { status: 404 })
-  return NextResponse.json(invoice)
+  const db = tenantDb(orgId)
+  const [convertedFrom, convertedTo] = await Promise.all([
+    invoice.convertedFromId ? db.salesInvoice.findUnique({ where: { id: invoice.convertedFromId }, select: { id: true, invoiceNumber: true } }) : null,
+    invoice.type === "PROFORMA"
+      ? db.salesInvoice.findFirst({ where: { convertedFromId: id, status: { not: "VOID" } }, select: { id: true, invoiceNumber: true } })
+      : null,
+  ])
+  return NextResponse.json({ ...invoice, convertedFrom, convertedTo })
 })
 
 /** Drafts only: an issued invoice is corrected with a credit note, never edited. */

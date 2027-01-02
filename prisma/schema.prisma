@@ -1469,6 +1469,7 @@ model SalesInvoice {
   sellerTaxId            String?
   buyerTaxId             String?
   notes                  String?
+  convertedFromId        String? // the proforma this tax invoice was created from
   servedBy               String?
   // Fiscal (tax authority e-invoicing) details, e.g. URA EFRIS: copied from the fiscal receipt
   fiscalDocumentNumber   String?
@@ -1486,6 +1487,7 @@ model SalesInvoice {
   @@unique([orgId, invoiceNumber])
   @@index([orgId, status])
   @@index([orgId, customerId])
+  @@index([convertedFromId])
   @@map("sales_invoices")
 }
 

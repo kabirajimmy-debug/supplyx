@@ -121,6 +121,9 @@ export interface SalesInvoiceDetail extends Omit<SalesInvoiceListItem, "customer
   buyerTaxId: string | null
   notes: string | null
   servedBy: string | null
+  createdAt: string
+  convertedFrom: { id: string; invoiceNumber: string } | null
+  convertedTo: { id: string; invoiceNumber: string } | null
   fiscalDocumentNumber: string | null
   fiscalVerificationCode: string | null
   fiscalDeviceNumber: string | null
@@ -236,6 +239,14 @@ export function useRecordFiscalDetails(id: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (data: FiscalDetailsInput) => apiFetch(`/api/v1/sales-invoices/${id}/fiscal`, { method: "PUT", body: JSON.stringify(data) }),
+    onSuccess: () => invalidate(qc),
+  })
+}
+
+export function useConvertProforma(id: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiFetch<{ id: string; invoiceNumber: string }>(`/api/v1/sales-invoices/${id}/convert`, { method: "POST" }),
     onSuccess: () => invalidate(qc),
   })
 }

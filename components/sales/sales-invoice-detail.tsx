@@ -2,10 +2,11 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { ChevronDown, Download, Pencil, Plus } from "lucide-react"
+import { ArrowRightLeft, ChevronDown, Download, Pencil, Plus } from "lucide-react"
 
-import { useDeleteCustomerPayment, useRecordCustomerPayment, useSalesInvoice, useSalesInvoiceAction } from "@/hooks/use-sales"
+import { useConvertProforma, useDeleteCustomerPayment, useRecordCustomerPayment, useSalesInvoice, useSalesInvoiceAction } from "@/hooks/use-sales"
 import { useCompanyProfile, type CompanyProfile } from "@/hooks/use-organization"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -29,6 +30,8 @@ const TITLES: Record<string, string> = { INVOICE: "Invoice", PROFORMA: "Proforma
 export function SalesInvoiceDetailView({ id }: { id: string }) {
   const { data: inv } = useSalesInvoice(id)
   const action = useSalesInvoiceAction(id)
+  const convert = useConvertProforma(id)
+  const router = useRouter()
   const { data: org } = useCompanyProfile()
   const pay = useRecordCustomerPayment(id)
   const removePayment = useDeleteCustomerPayment(id)
@@ -48,6 +51,16 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
       toast.success(message)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Something went wrong")
+    }
+  }
+
+  async function convertToTaxInvoice() {
+    try {
+      const created = await convert.mutateAsync()
+      toast.success(`Tax invoice ${created.invoiceNumber} created as a draft`)
+      router.push(`/dashboard/sales/invoices/${created.id}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't convert")
     }
   }
 
@@ -103,6 +116,11 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
+          {inv.type === "PROFORMA" && inv.status !== "VOID" && !inv.convertedTo && (
+            <Button size="sm" onClick={convertToTaxInvoice} disabled={convert.isPending}>
+              <ArrowRightLeft className="size-4" /> {convert.isPending ? "Converting..." : "Convert to tax invoice"}
+            </Button>
+          )}
           {inv.status === "DRAFT" && (
             <>
               <Button size="sm" variant="outline" render={<Link href={`/dashboard/sales/invoices/${id}/edit`} />} nativeButton={false}>
@@ -125,6 +143,34 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
           )}
         </div>
       </div>
+
+      {inv.type === "PROFORMA" && (
+        <p className="rounded-lg border border-border bg-muted/40 px-4 py-2 text-sm text-ink-muted">
+          {inv.convertedTo ? (
+            <>
+              Converted to tax invoice{" "}
+              <Link href={`/dashboard/sales/invoices/${inv.convertedTo.id}`} className="font-medium text-brand hover:underline">
+                {inv.convertedTo.invoiceNumber}
+              </Link>
+              .
+            </>
+          ) : (
+            <>
+              A proforma is a quotation, not a tax invoice. When the customer accepts, click <span className="font-medium text-ink">Convert to tax invoice</span>: it
+              copies the customer and lines into a new INV- invoice.
+            </>
+          )}
+        </p>
+      )}
+      {inv.convertedFrom && (
+        <p className="rounded-lg border border-border bg-muted/40 px-4 py-2 text-sm text-ink-muted">
+          Created from proforma{" "}
+          <Link href={`/dashboard/sales/invoices/${inv.convertedFrom.id}`} className="font-medium text-brand hover:underline">
+            {inv.convertedFrom.invoiceNumber}
+          </Link>
+          .
+        </p>
+      )}
 
       {inv.status === "DRAFT" && (
         <p className="rounded-lg border border-border bg-muted/40 px-4 py-2 text-sm text-ink-muted">
