@@ -208,3 +208,16 @@ export const DELIVERY_STATUS_CONFIG: Record<string, { label: string; tone: Statu
   DELIVERED: { label: "Delivered", tone: "success" },
   CANCELLED: { label: "Cancelled", tone: "faint" },
 }
+
+export const CUSTOMER_RETURN_STATUS_CONFIG: Record<string, { label: string; tone: StatusTone }> = {
+  REQUESTED: { label: "Awaiting goods", tone: "warning" },
+  RECEIVED: { label: "Received", tone: "success" },
+  CANCELLED: { label: "Cancelled", tone: "faint" },
+}
+
+export const SUPPLIER_RETURN_STATUS_CONFIG: Record<string, { label: string; tone: StatusTone }> = {
+  DRAFT: { label: "Draft", tone: "faint" },
+  SHIPPED: { label: "Shipped, awaiting credit", tone: "warning" },
+  CREDITED: { label: "Credited", tone: "success" },
+  CANCELLED: { label: "Cancelled", tone: "faint" },
+}

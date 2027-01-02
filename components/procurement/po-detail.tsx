@@ -152,6 +152,11 @@ export function PoDetail({ id }: { id: string }) {
               Receive goods
             </Button>
           )}
+          {po.lines.some((l) => Number(l.receivedQty) > 0) && (
+            <Button size="sm" variant="outline" render={<Link href={`/dashboard/procurement/purchase-orders/${id}/return`} />} nativeButton={false}>
+              Return to supplier
+            </Button>
+          )}
         </div>
       </div>
 

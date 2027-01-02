@@ -90,6 +90,8 @@ const TENANT_SCOPED_MODELS: Record<string, { field: string; allowNullOrg?: boole
   LandedCost: { field: "orgId" },
   LedgerAccount: { field: "orgId" },
   JournalEntry: { field: "orgId" },
+  CustomerReturn: { field: "orgId" },
+  SupplierReturn: { field: "orgId" },
   DocumentEmail: { field: "orgId" },
 }
 

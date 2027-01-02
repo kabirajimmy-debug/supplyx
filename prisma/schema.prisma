@@ -185,6 +185,9 @@ model Organization {
   ledgerAccounts LedgerAccount[]
   journalEntries JournalEntry[]
 
+  customerReturns CustomerReturn[]
+  supplierReturns SupplierReturn[]
+
   @@map("organizations")
 }
 
@@ -299,6 +302,9 @@ model User {
   landedCostsCreated LandedCost[] @relation("LandedCostCreatedBy")
 
   journalEntriesCreated JournalEntry[] @relation("JournalEntryCreatedBy")
+
+  customerReturnsCreated CustomerReturn[] @relation("CustomerReturnCreatedBy")
+  supplierReturnsCreated SupplierReturn[] @relation("SupplierReturnCreatedBy")
 
   @@index([orgId])
   @@map("users")
@@ -544,6 +550,8 @@ model Supplier {
   paymentTerms String?
   bankIban     String?
 
+  returns SupplierReturn[]
+
   @@unique([orgId, name])
   @@index([orgId, status])
   @@index([linkedOrgId])
@@ -693,6 +701,9 @@ model Product {
   salesInvoiceLines       SalesInvoiceLine[]
 
   deliveryNoteLines DeliveryNoteLine[]
+
+  customerReturnLines CustomerReturnLine[]
+  supplierReturnLines SupplierReturnLine[]
 
   @@unique([orgId, sku])
   @@index([orgId, status])
@@ -1047,6 +1058,8 @@ model PurchaseOrder {
 
   landedCosts LandedCost[]
 
+  supplierReturns SupplierReturn[]
+
   @@unique([orgId, poNumber])
   @@unique([quotationId]) // one PO per awarded quotation — blocks double-clicking "Generate PO" into duplicate orders
   @@index([orgId, status])
@@ -1074,6 +1087,8 @@ model POLine {
   invoiceLines            SupplierInvoiceLine[]
   shipmentCargoLines      ShipmentCargoLine[]
   customsDeclarationLines CustomsDeclarationLine[]
+
+  supplierReturnLines SupplierReturnLine[]
 
   @@index([poId])
   @@map("po_lines")
@@ -1391,6 +1406,8 @@ model Customer {
   deliveries    DeliveryNote[]
   salesInvoices SalesInvoice[]
 
+  returns CustomerReturn[]
+
   @@unique([orgId, name])
   @@index([orgId, status])
   @@map("customers")
@@ -1437,6 +1454,8 @@ model SalesOrder {
   shipments    Shipment[]
   reservations StockReservation[]
 
+  returns CustomerReturn[]
+
   @@unique([orgId, orderNumber])
   @@index([orgId, status])
   @@map("sales_orders")
@@ -1462,6 +1481,8 @@ model SalesOrderLine {
 
   deliveryLines DeliveryNoteLine[]
   reservations  StockReservation[]
+
+  returnLines CustomerReturnLine[]
 
   @@index([salesOrderId])
   @@map("sales_order_lines")
@@ -2155,6 +2176,9 @@ model Warehouse {
   deliveryNotes DeliveryNote[] @relation("DeliveryNoteWarehouse")
 
   goodsReceipts GoodsReceipt[] @relation("GoodsReceiptWarehouse")
+
+  customerReturns CustomerReturn[] @relation("CustomerReturnWarehouse")
+  supplierReturns SupplierReturn[] @relation("SupplierReturnWarehouse")
 
   @@unique([orgId, name])
   @@unique([orgId, warehouseCode])
@@ -4664,4 +4688,114 @@ model JournalLine {
 
   @@index([entryId])
   @@map("journal_lines")
+}
+
+/// Customer return (RMA) against a sales order: goods come back into stock
+/// and a credit note is raised.
+model CustomerReturn {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  returnNumber String
+  customerId   String
+  customer     Customer   @relation(fields: [customerId], references: [id])
+  salesOrderId String
+  salesOrder   SalesOrder @relation(fields: [salesOrderId], references: [id])
+  warehouseId  String
+  warehouse    Warehouse  @relation("CustomerReturnWarehouse", fields: [warehouseId], references: [id])
+
+  status       String    @default("REQUESTED") // REQUESTED | RECEIVED | CANCELLED
+  reason       String
+  notes        String?
+  receivedAt   DateTime?
+  creditNoteId String?
+
+  createdById String
+  createdBy   User     @relation("CustomerReturnCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  lines CustomerReturnLine[]
+
+  @@unique([orgId, returnNumber])
+  @@index([orgId, salesOrderId])
+  @@map("customer_returns")
+}
+
+model CustomerReturnLine {
+  id       String         @id @default(cuid())
+  returnId String
+  return   CustomerReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+
+  salesOrderLineId String
+  salesOrderLine   SalesOrderLine @relation(fields: [salesOrderLineId], references: [id])
+  productId        String?
+  product          Product?       @relation(fields: [productId], references: [id])
+  description      String
+  qty              Decimal        @db.Decimal(14, 4)
+  uom              String?
+  condition        String         @default("RESALEABLE") // RESALEABLE (back to available stock) | DAMAGED (held as rejected)
+  lotNumber        String?
+  expiryDate       DateTime?
+  unitCost         Decimal?       @db.Decimal(14, 4)
+
+  @@index([returnId])
+  @@map("customer_return_lines")
+}
+
+/// Return to supplier (RTV) against a PO: rejected or unwanted goods leave
+/// stock and the supplier's credit is tracked.
+model SupplierReturn {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  returnNumber String
+  supplierId   String
+  supplier     Supplier      @relation(fields: [supplierId], references: [id])
+  poId         String
+  po           PurchaseOrder @relation(fields: [poId], references: [id])
+  warehouseId  String
+  warehouse    Warehouse     @relation("SupplierReturnWarehouse", fields: [warehouseId], references: [id])
+
+  status          String    @default("DRAFT") // DRAFT | SHIPPED | CREDITED | CANCELLED
+  reason          String
+  notes           String?
+  shippedAt       DateTime?
+  carrierName     String?
+  trackingNumber  String?
+  creditReference String? // the supplier's credit note number
+  creditedAt      DateTime?
+
+  createdById String
+  createdBy   User     @relation("SupplierReturnCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  lines SupplierReturnLine[]
+
+  @@unique([orgId, returnNumber])
+  @@index([orgId, poId])
+  @@map("supplier_returns")
+}
+
+model SupplierReturnLine {
+  id       String         @id @default(cuid())
+  returnId String
+  return   SupplierReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+
+  poLineId    String
+  poLine      POLine   @relation(fields: [poLineId], references: [id])
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id])
+  description String
+  qty         Decimal  @db.Decimal(14, 4)
+  uom         String?
+  fromStatus  String   @default("REJECTED") // which stock it leaves: REJECTED | AVAILABLE
+  lotNumber   String?
+  unitCost    Decimal? @db.Decimal(14, 4)
+
+  @@index([returnId])
+  @@map("supplier_return_lines")
 }

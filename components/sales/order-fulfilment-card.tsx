@@ -24,11 +24,18 @@ export function OrderFulfilmentCard({ order }: { order: SalesOrderDetail }) {
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
         <CardTitle className="text-base">Fulfilment</CardTitle>
-        {canDeliver && (
-          <Button size="sm" render={<Link href={`/dashboard/sales/orders/${order.id}/deliver`} />} nativeButton={false}>
-            <Truck className="size-4" /> Create delivery note
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {order.lines.some((l) => Number(l.deliveredQty ?? 0) - Number(l.returnedQty ?? 0) > 0) && (
+            <Button size="sm" variant="outline" render={<Link href={`/dashboard/sales/orders/${order.id}/return`} />} nativeButton={false}>
+              Record return
+            </Button>
+          )}
+          {canDeliver && (
+            <Button size="sm" render={<Link href={`/dashboard/sales/orders/${order.id}/deliver`} />} nativeButton={false}>
+              <Truck className="size-4" /> Create delivery note
+            </Button>
+          )}
+        </div>
       </CardHeader>
       <CardContent className="space-y-5">
         {order.status === "DRAFT" && <p className="text-sm text-ink-muted">Stock is reserved for this order when you confirm it.</p>}

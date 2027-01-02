@@ -231,19 +231,24 @@ export async function ledgerPostings(orgId: string, to: Date) {
     const contra =
       t.referenceType === "PurchaseOrder" ? ACCOUNTS.grni
       : t.referenceType === "ProductionOrder" ? ACCOUNTS.wip
-      : t.referenceType === "DeliveryNote" ? ACCOUNTS.cogs
+      : t.referenceType === "DeliveryNote" || t.referenceType === "CustomerReturn" ? ACCOUNTS.cogs
+      : t.referenceType === "SupplierReturn" ? ACCOUNTS.grni
       : t.type === "ISSUE" ? ACCOUNTS.stockUsed
       : ACCOUNTS.stockAdjustments
     const source =
       t.referenceType === "PurchaseOrder" ? "Goods receipt"
       : t.referenceType === "ProductionOrder" ? "Production"
       : t.referenceType === "DeliveryNote" ? "Delivery (cost of sales)"
+      : t.referenceType === "CustomerReturn" ? "Customer return"
+      : t.referenceType === "SupplierReturn" ? "Return to supplier"
       : t.type === "ISSUE" ? "Stock issue"
       : "Stock adjustment"
     const href =
       t.referenceType === "PurchaseOrder" ? `/dashboard/procurement/purchase-orders/${t.referenceId}`
       : t.referenceType === "ProductionOrder" ? `/dashboard/manufacturing/production-orders/${t.referenceId}`
       : t.referenceType === "DeliveryNote" ? `/dashboard/sales/deliveries/${t.referenceId}`
+      : t.referenceType === "CustomerReturn" ? `/dashboard/sales/returns/${t.referenceId}`
+      : t.referenceType === "SupplierReturn" ? `/dashboard/procurement/returns/${t.referenceId}`
       : null
     const day = t.createdAt.toISOString().slice(0, 10)
     const key = t.referenceId ? `${t.referenceType}:${t.referenceId}:${contra}:${day}:${value > 0 ? "in" : "out"}` : `loose:${loose++}`
@@ -280,15 +285,19 @@ export async function ledgerPostings(orgId: string, to: Date) {
 async function documentNumbers(orgId: string, moves: { href: string | null }[]) {
   const db = tenantDb(orgId)
   const ids = (prefix: string) => [...new Set(moves.filter((m) => m.href?.startsWith(prefix)).map((m) => m.href!.slice(prefix.length)))]
-  const [pos, dns, prods] = await Promise.all([
+  const [pos, dns, prods, rmas, rtvs] = await Promise.all([
     db.purchaseOrder.findMany({ where: { id: { in: ids("/dashboard/procurement/purchase-orders/") } }, select: { id: true, poNumber: true } }),
     db.deliveryNote.findMany({ where: { id: { in: ids("/dashboard/sales/deliveries/") } }, select: { id: true, deliveryNumber: true } }),
     db.productionOrder.findMany({ where: { id: { in: ids("/dashboard/manufacturing/production-orders/") } }, select: { id: true, orderNumber: true } }),
+    db.customerReturn.findMany({ where: { id: { in: ids("/dashboard/sales/returns/") } }, select: { id: true, returnNumber: true } }),
+    db.supplierReturn.findMany({ where: { id: { in: ids("/dashboard/procurement/returns/") } }, select: { id: true, returnNumber: true } }),
   ])
   const out = new Map<string, string>()
   for (const p of pos) out.set(`/dashboard/procurement/purchase-orders/${p.id}`, p.poNumber)
   for (const d of dns) out.set(`/dashboard/sales/deliveries/${d.id}`, d.deliveryNumber)
   for (const p of prods) if (p.orderNumber) out.set(`/dashboard/manufacturing/production-orders/${p.id}`, p.orderNumber)
+  for (const r of rmas) out.set(`/dashboard/sales/returns/${r.id}`, r.returnNumber)
+  for (const r of rtvs) out.set(`/dashboard/procurement/returns/${r.id}`, r.returnNumber)
   return out
 }
 
