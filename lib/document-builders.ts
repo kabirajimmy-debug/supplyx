@@ -5,6 +5,7 @@ import type { CompanyProfile } from "@/hooks/use-organization"
 import type { PurchaseOrderDetail } from "@/hooks/use-purchase-orders"
 import type { ContractDetail } from "@/hooks/use-contracts"
 import type { Customer, SalesInvoiceDetail, SalesLine, SalesOrderDetail } from "@/hooks/use-sales"
+import type { DeliveryDetail } from "@/hooks/use-deliveries"
 
 const n = (v: string | number | null | undefined) => (v === null || v === undefined || v === "" ? null : Number(v))
 
@@ -254,6 +255,54 @@ export function salesInvoicePdfDoc(inv: SalesInvoiceDetail, org: CompanyProfile)
       {
         title: "Payment",
         body: inv.type === "INVOICE" ? `Please quote ${inv.invoiceNumber} as the payment reference. Bank charges are for the payer's account.` : null,
+      },
+    ],
+    footer: org.documentFooter,
+    logo: org.documentLogo,
+  }
+}
+
+export function deliveryNotePdfDoc(d: DeliveryDetail, org: CompanyProfile): PdfDoc {
+  const locale = org.documentLocale
+  const c = d.customer
+  return {
+    title: "DELIVERY NOTE",
+    number: d.deliveryNumber,
+    subtitle: `Order ${d.salesOrder.orderNumber}`,
+    watermark: d.status === "CANCELLED" ? "CANCELLED" : null,
+    locale,
+    currency: org.currency,
+    issuer: orgParty(org),
+    counterpartyLabel: "Deliver to",
+    counterparty: {
+      name: c.legalName || c.name,
+      lines: [d.deliveryAddress || c.address, [c.city, c.country].filter(Boolean).join(", ") || null, c.contactName && `Attn: ${c.contactName}${c.phone ? ` · ${c.phone}` : ""}`],
+    },
+    extraParty: { label: "Dispatched from", party: { name: d.warehouse.name, lines: [d.warehouse.address, [d.warehouse.city, d.warehouse.country].filter(Boolean).join(", ") || null] } },
+    meta: [
+      { label: "Dispatch date", value: formatDate(d.dispatchedAt, locale) },
+      { label: "Sales order", value: d.salesOrder.orderNumber },
+      { label: "Customer PO", value: d.salesOrder.customerReference },
+      { label: "Carrier", value: d.carrierName },
+      { label: "Vehicle", value: d.vehicleNumber },
+      { label: "Driver", value: [d.driverName, d.driverPhone].filter(Boolean).join(" · ") || null },
+      { label: "Tracking no.", value: d.trackingNumber },
+    ],
+    quantityOnly: true,
+    lines: d.lines.map((l) => ({
+      description: l.description,
+      detail: [l.product?.sku && `SKU ${l.product.sku}`, l.lotNumber && `Lot ${l.lotNumber}`, l.expiryDate && `Expires ${formatDate(l.expiryDate, locale)}`].filter(Boolean).join(" · ") || null,
+      qty: Number(l.qty),
+      uom: l.uom,
+      unitPrice: 0,
+    })),
+    sections: [
+      { title: "Notes", body: d.notes },
+      {
+        title: "Received in good order",
+        body: d.podReceivedBy
+          ? `Received by ${d.podReceivedBy}${d.podReceivedAt ? ` on ${formatDate(d.podReceivedAt, locale)}` : ""}.`
+          : "Name: ______________________    Signature: ______________________    Date: ____________",
       },
     ],
     footer: org.documentFooter,

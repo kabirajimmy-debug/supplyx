@@ -26,7 +26,11 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
     // Until EFRIS is connected, give the invoice internal fiscal references (SX-prefixed) so the URA layout is complete.
     if (usesEfrisLayoutFor(org)) invoice = (await assignInternalFiscal(orgId, id)) ?? invoice
     if (before.salesOrderId && before.type === "INVOICE") {
-      await db.salesOrder.updateMany({ where: { id: before.salesOrderId, status: { in: ["CONFIRMED", "SHIPPED"] } }, data: { status: "INVOICED" } })
+      // "Invoiced" only once the goods have gone out (or the order has nothing to deliver), so open deliveries stay visible.
+      const so = await db.salesOrder.findUnique({ where: { id: before.salesOrderId }, include: { lines: { select: { productId: true } } } })
+      if (so && (so.status === "SHIPPED" || (so.status === "CONFIRMED" && !so.lines.some((l) => l.productId)))) {
+        await db.salesOrder.update({ where: { id: so.id }, data: { status: "INVOICED" } })
+      }
     }
   } else {
     if (before.payments.length > 0) return NextResponse.json({ error: "Remove its payments before voiding" }, { status: 400 })

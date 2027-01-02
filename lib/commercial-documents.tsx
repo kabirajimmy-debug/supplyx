@@ -46,6 +46,8 @@ export interface PdfDoc {
   footer?: string | null
   /** Company logo as a PNG/JPEG data URL */
   logo?: string | null
+  /** Delivery notes and similar: show quantities only, no prices */
+  quantityOnly?: boolean
 }
 
 const styles = StyleSheet.create({
@@ -157,7 +159,29 @@ function CommercialDocument({ doc }: { doc: PdfDoc }) {
           </View>
         )}
 
-        {doc.lines && doc.lines.length > 0 && (
+        {doc.lines && doc.lines.length > 0 && doc.quantityOnly && (
+          <View>
+            <View style={styles.thRow} fixed>
+              <Text style={[styles.th, { width: "6%" }]}>#</Text>
+              <Text style={[styles.th, { width: "64%" }]}>Description</Text>
+              <Text style={[styles.th, { width: "15%", textAlign: "right" }]}>Qty</Text>
+              <Text style={[styles.th, { width: "15%", paddingLeft: 8 }]}>Unit</Text>
+            </View>
+            {doc.lines.map((l, i) => (
+              <View key={i} style={styles.tr} wrap={false}>
+                <Text style={[styles.td, { width: "6%" }]}>{i + 1}</Text>
+                <View style={{ width: "64%" }}>
+                  <Text style={styles.td}>{l.description}</Text>
+                  {l.detail && <Text style={styles.tdDetail}>{l.detail}</Text>}
+                </View>
+                <Text style={[styles.td, { width: "15%", textAlign: "right" }]}>{l.qty}</Text>
+                <Text style={[styles.td, { width: "15%", paddingLeft: 8 }]}>{l.uom ?? ""}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {doc.lines && doc.lines.length > 0 && !doc.quantityOnly && (
           <View>
             <View style={styles.thRow} fixed>
               <Text style={[styles.th, { width: COLS.n }]}>#</Text>

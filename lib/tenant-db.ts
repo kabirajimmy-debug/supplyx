@@ -86,6 +86,7 @@ const TENANT_SCOPED_MODELS: Record<string, { field: string; allowNullOrg?: boole
   SupplierSite: { field: "orgId" },
   ProductSource: { field: "orgId" },
   SupplierLink: { field: "orgId" },
+  DeliveryNote: { field: "orgId" },
 }
 
 // SupplierContact/SupplierDocument/SupplierCertification carry no orgId of

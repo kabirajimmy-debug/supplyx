@@ -215,6 +215,7 @@ export const NAV_GROUPS: NavGroup[] = [
         items: [
           { label: "Customers", href: "/dashboard/sales/customers" },
           { label: "Sales Orders", href: "/dashboard/sales/orders" },
+          { label: "Deliveries", href: "/dashboard/sales/deliveries" },
           { label: "Invoices", href: "/dashboard/sales/invoices" },
         ],
       },

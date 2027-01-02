@@ -189,7 +189,8 @@ export const SUPPLIER_INVOICE_STATUS_CONFIG: Record<string, { label: string; ton
 export const SALES_ORDER_STATUS_CONFIG: Record<string, { label: string; tone: StatusTone }> = {
   DRAFT: { label: "Draft", tone: "faint" },
   CONFIRMED: { label: "Confirmed", tone: "info" },
-  SHIPPED: { label: "Shipped", tone: "brand" },
+  PARTIALLY_SHIPPED: { label: "Partly delivered", tone: "warning" },
+  SHIPPED: { label: "Delivered", tone: "brand" },
   INVOICED: { label: "Invoiced", tone: "success" },
   CANCELLED: { label: "Cancelled", tone: "faint" },
 }
@@ -200,4 +201,10 @@ export const SALES_INVOICE_STATUS_CONFIG: Record<string, { label: string; tone: 
   PARTIALLY_PAID: { label: "Partly paid", tone: "warning" },
   PAID: { label: "Paid", tone: "success" },
   VOID: { label: "Void", tone: "faint" },
+}
+
+export const DELIVERY_STATUS_CONFIG: Record<string, { label: string; tone: StatusTone }> = {
+  DISPATCHED: { label: "Dispatched", tone: "info" },
+  DELIVERED: { label: "Delivered", tone: "success" },
+  CANCELLED: { label: "Cancelled", tone: "faint" },
 }

@@ -5,6 +5,7 @@ import { tenantDb } from "@/lib/tenant-db"
 import { logAudit } from "@/lib/audit"
 import { customerOutstandingBase } from "@/lib/sales"
 import { documentTotals, formatMoney } from "@/lib/commerce"
+import { releaseOrderReservations, syncOrderReservations } from "@/lib/deliveries"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -48,7 +49,17 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
     }
   }
 
+  if (action === "ship" && before.lines.some((l) => l.productId)) {
+    return NextResponse.json({ error: "This order has stocked items: create a delivery note so the stock leaves the warehouse" }, { status: 400 })
+  }
+  if (action === "cancel" && before.lines.some((l) => Number(l.deliveredQty) > 0)) {
+    return NextResponse.json({ error: "Goods have been delivered on this order; cancel those deliveries (or record a return) first" }, { status: 400 })
+  }
+
   const order = await db.salesOrder.update({ where: { id }, data: { status: step.to } })
+  let shortages: Awaited<ReturnType<typeof syncOrderReservations>> = []
+  if (action === "confirm") shortages = await syncOrderReservations(orgId, user.id, id)
+  if (action === "cancel") await releaseOrderReservations(orgId, id)
   await logAudit({ orgId, userId: user.id, action, entityType: "SalesOrder", entityId: id, before, after: order })
-  return NextResponse.json(order)
+  return NextResponse.json({ ...order, shortages })
 })

@@ -49,6 +49,8 @@ export interface CustomerDetail extends Customer {
 
 export interface SalesLine {
   id: string
+  deliveredQty?: string
+  returnedQty?: string
   productId: string | null
   description: string
   qty: string
@@ -87,6 +89,18 @@ export interface SalesOrderDetail extends Omit<SalesOrderListItem, "customer" | 
   shipFromWarehouse: { id: string; name: string; address: string | null; city: string | null; country: string | null } | null
   lines: SalesLine[]
   invoices: { id: string; invoiceNumber: string; type: string; status: string; total: string; currency: string }[]
+  deliveries: {
+    id: string
+    deliveryNumber: string
+    status: string
+    dispatchedAt: string
+    podReceivedBy: string | null
+    podReceivedAt: string | null
+    warehouse: { name: string }
+    _count: { lines: number }
+  }[]
+  shipments: { id: string; referenceNumber: string | null; status: string; mode: string; eta: string | null }[]
+  reservations: { salesOrderLineId: string | null; qty: string }[]
 }
 
 export interface SalesInvoiceListItem {
@@ -184,7 +198,7 @@ export function useSalesOrderAction(id: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: { action: "confirm" | "ship" | "cancel"; overrideCreditLimit?: boolean }) =>
-      apiFetch(`/api/v1/sales-orders/${id}/status`, { method: "POST", body: JSON.stringify(body) }),
+      apiFetch<{ shortages?: { description: string; needed: number; reserved: number }[] }>(`/api/v1/sales-orders/${id}/status`, { method: "POST", body: JSON.stringify(body) }),
     onSuccess: () => invalidate(qc),
   })
 }

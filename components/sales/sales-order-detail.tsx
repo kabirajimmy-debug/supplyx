@@ -14,6 +14,7 @@ import { StatusBadge } from "@/components/status-badge"
 import { DetailGrid } from "@/components/forms/detail-grid"
 import { TotalsSummary } from "@/components/forms/line-items-editor"
 import { SalesLinesTable } from "@/components/sales/sales-lines-table"
+import { OrderFulfilmentCard } from "@/components/sales/order-fulfilment-card"
 import { SALES_INVOICE_STATUS_CONFIG, SALES_ORDER_STATUS_CONFIG } from "@/lib/status-config"
 import { documentTotals, formatDate, formatMoney, paymentTermsLabel } from "@/lib/commerce"
 import { apiFetch, ApiError } from "@/lib/api-client"
@@ -32,8 +33,11 @@ export function SalesOrderDetailView({ id }: { id: string }) {
 
   async function run(a: "confirm" | "ship" | "cancel", message: string) {
     try {
-      await action.mutateAsync({ action: a })
+      const res = await action.mutateAsync({ action: a })
       toast.success(message)
+      if (res.shortages?.length) {
+        toast.warning(`Not enough stock to reserve everything: ${res.shortages.map((s) => `${s.description} (${s.reserved}/${s.needed})`).join(", ")}`, { duration: 10000 })
+      }
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined
       if (a === "confirm" && (code === "credit_limit" || code === "customer_on_hold")) {
@@ -102,12 +106,12 @@ export function SalesOrderDetailView({ id }: { id: string }) {
               Confirm
             </Button>
           )}
-          {o.status === "CONFIRMED" && (
-            <Button size="sm" variant="outline" onClick={() => run("ship", "Marked as shipped")} disabled={action.isPending}>
-              Mark shipped
+          {o.status === "CONFIRMED" && !o.lines.some((l) => l.productId) && (
+            <Button size="sm" variant="outline" onClick={() => run("ship", "Marked as delivered")} disabled={action.isPending}>
+              Mark delivered
             </Button>
           )}
-          {["CONFIRMED", "SHIPPED"].includes(o.status) && (
+          {["CONFIRMED", "PARTIALLY_SHIPPED", "SHIPPED"].includes(o.status) && (
             <Button size="sm" onClick={() => createInvoice("INVOICE")} disabled={invoiceOrder.isPending}>
               Create invoice
             </Button>
@@ -154,6 +158,8 @@ export function SalesOrderDetailView({ id }: { id: string }) {
           </div>
         </CardContent>
       </Card>
+
+      {o.status !== "CANCELLED" && <OrderFulfilmentCard order={o} />}
 
       {o.invoices.length > 0 && (
         <Card>

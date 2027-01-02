@@ -175,6 +175,8 @@ model Organization {
   productSources   ProductSource[]
   supplierLinks    SupplierLink[]
 
+  deliveryNotes DeliveryNote[]
+
   @@map("organizations")
 }
 
@@ -283,6 +285,8 @@ model User {
   agentActionsDecided          AgentActionRequest[]         @relation("AgentActionDecidedBy")
   supplierIntelVerified        SupplierIntelligenceRecord[] @relation("SupplierIntelVerifiedBy")
   apiKeysCreated               ApiKey[]                     @relation("ApiKeyCreatedBy")
+
+  deliveryNotesCreated DeliveryNote[] @relation("DeliveryNoteCreatedBy")
 
   @@index([orgId])
   @@map("users")
@@ -673,6 +677,8 @@ model Product {
   productSources          ProductSource[]
   salesOrderLines         SalesOrderLine[]
   salesInvoiceLines       SalesInvoiceLine[]
+
+  deliveryNoteLines DeliveryNoteLine[]
 
   @@unique([orgId, sku])
   @@index([orgId, status])
@@ -1355,6 +1361,7 @@ model Customer {
   updatedAt       DateTime @updatedAt
 
   salesOrders   SalesOrder[]
+  deliveries    DeliveryNote[]
   salesInvoices SalesInvoice[]
 
   @@unique([orgId, name])
@@ -1365,6 +1372,7 @@ model Customer {
 enum SalesOrderStatus {
   DRAFT
   CONFIRMED
+  PARTIALLY_SHIPPED
   SHIPPED
   INVOICED
   CANCELLED
@@ -1396,8 +1404,11 @@ model SalesOrder {
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
 
-  lines    SalesOrderLine[]
-  invoices SalesInvoice[]
+  lines        SalesOrderLine[]
+  invoices     SalesInvoice[]
+  deliveries   DeliveryNote[]
+  shipments    Shipment[]
+  reservations StockReservation[]
 
   @@unique([orgId, orderNumber])
   @@index([orgId, status])
@@ -1419,6 +1430,11 @@ model SalesOrderLine {
   taxRatePercent  Decimal? @db.Decimal(6, 3)
   hsCode          String?
   countryOfOrigin String?
+  deliveredQty    Decimal  @default(0) @db.Decimal(14, 4)
+  returnedQty     Decimal  @default(0) @db.Decimal(14, 4)
+
+  deliveryLines DeliveryNoteLine[]
+  reservations  StockReservation[]
 
   @@index([salesOrderId])
   @@map("sales_order_lines")
@@ -1645,6 +1661,11 @@ model Shipment {
 
   poId String?
   po   PurchaseOrder? @relation(fields: [poId], references: [id])
+
+  salesOrderId   String?
+  salesOrder     SalesOrder?   @relation(fields: [salesOrderId], references: [id])
+  deliveryNoteId String?
+  deliveryNote   DeliveryNote? @relation(fields: [deliveryNoteId], references: [id])
 
   carrierId String?
   carrier   Carrier? @relation("ShipmentCarrier", fields: [carrierId], references: [id])
@@ -2067,6 +2088,8 @@ model Warehouse {
   salesOrdersShipped              SalesOrder[]           @relation("SalesOrderShipFrom")
   createdAt                       DateTime               @default(now())
 
+  deliveryNotes DeliveryNote[] @relation("DeliveryNoteWarehouse")
+
   @@unique([orgId, name])
   @@unique([orgId, warehouseCode])
   @@index([orgId])
@@ -2183,12 +2206,18 @@ model StockReservation {
   reason String?
   status StockReservationStatus @default(ACTIVE)
 
+  salesOrderId     String?
+  salesOrder       SalesOrder?     @relation(fields: [salesOrderId], references: [id])
+  salesOrderLineId String?
+  salesOrderLine   SalesOrderLine? @relation(fields: [salesOrderLineId], references: [id], onDelete: SetNull)
+
   createdById String
   createdBy   User      @relation(fields: [createdById], references: [id])
   createdAt   DateTime  @default(now())
   releasedAt  DateTime?
 
   @@index([orgId, productId, warehouseId, status])
+  @@index([salesOrderId])
   @@map("stock_reservations")
 }
 
@@ -4418,4 +4447,70 @@ model SensorReading {
   @@index([equipmentId, recordedAt])
   @@index([shipmentId, recordedAt])
   @@map("sensor_readings")
+}
+
+/// Goods leaving the warehouse against a sales order. Posting it issues the
+/// stock (inventory transactions), consumes the order's reservations and
+/// updates delivered quantities; proof of delivery is captured afterwards.
+model DeliveryNote {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  deliveryNumber String
+  salesOrderId   String
+  salesOrder     SalesOrder @relation(fields: [salesOrderId], references: [id])
+  customerId     String
+  customer       Customer   @relation(fields: [customerId], references: [id])
+  warehouseId    String
+  warehouse      Warehouse  @relation("DeliveryNoteWarehouse", fields: [warehouseId], references: [id])
+
+  status          String   @default("DISPATCHED") // DISPATCHED | DELIVERED | CANCELLED
+  dispatchedAt    DateTime @default(now())
+  deliveryAddress String?
+  carrierName     String?
+  vehicleNumber   String?
+  driverName      String?
+  driverPhone     String?
+  trackingNumber  String?
+  notes           String?
+
+  // Proof of delivery
+  podReceivedBy String?
+  podReceivedAt DateTime?
+  podNotes      String?
+  podFileUrl    String?
+  podFileName   String?
+
+  createdById String
+  createdBy   User     @relation("DeliveryNoteCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  lines     DeliveryNoteLine[]
+  shipments Shipment[]
+
+  @@unique([orgId, deliveryNumber])
+  @@index([orgId, salesOrderId])
+  @@map("delivery_notes")
+}
+
+model DeliveryNoteLine {
+  id             String       @id @default(cuid())
+  deliveryNoteId String
+  deliveryNote   DeliveryNote @relation(fields: [deliveryNoteId], references: [id], onDelete: Cascade)
+
+  salesOrderLineId String
+  salesOrderLine   SalesOrderLine @relation(fields: [salesOrderLineId], references: [id])
+  productId        String?
+  product          Product?       @relation(fields: [productId], references: [id])
+  description      String
+  qty              Decimal        @db.Decimal(14, 4)
+  uom              String?
+  lotNumber        String?
+  expiryDate       DateTime?
+  unitCost         Decimal?       @db.Decimal(14, 4) // cost per unit at the time it left stock (for cost of goods sold)
+
+  @@index([deliveryNoteId])
+  @@map("delivery_note_lines")
 }
