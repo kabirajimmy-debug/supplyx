@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { StatusBadge } from "@/components/status-badge"
+import { EfrisSettingsCard, MobileMoneySettingsCards } from "@/components/dashboard/connector-settings"
 
 const PROVIDER_LABELS: Record<string, { title: string; description: string }> = {
   ASYCUDA_WORLD: {
@@ -95,6 +96,11 @@ export function IntegrationsSettings() {
 
   return (
     <div className="space-y-4">
+      <h3 className="text-sm font-semibold text-ink">Tax authority</h3>
+      <EfrisSettingsCard />
+      <h3 className="pt-2 text-sm font-semibold text-ink">Mobile money collections</h3>
+      <MobileMoneySettingsCards />
+      <h3 className="pt-2 text-sm font-semibold text-ink">Customs systems</h3>
       <p className="text-sm text-ink-muted">
         These are placeholder connection slots for external customs and trade systems. Official customs declarations
         can only be lodged through the relevant authority&apos;s own system by a licensed clearing agent — this

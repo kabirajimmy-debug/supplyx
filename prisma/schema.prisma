@@ -191,6 +191,11 @@ model Organization {
   advanceShippingNotices AdvanceShippingNotice[]
   priceLists             PriceList[]
 
+  fiscalIntegration   FiscalIntegration?
+  fiscalSubmissions   FiscalSubmission[]
+  paymentIntegrations PaymentIntegration[]
+  mobileMoneyRequests MobileMoneyRequest[]
+
   @@map("organizations")
 }
 
@@ -672,9 +677,10 @@ model Product {
   sellingPrice Decimal? @db.Decimal(14, 4)
   avgCost      Decimal? @db.Decimal(14, 4) // weighted moving-average unit cost in the base currency, recalculated on every receipt
 
-  batchTracked     Boolean @default(false)
-  serialTracked    Boolean @default(false)
-  inspectOnReceipt Boolean @default(false) // receipts go to quarantine until a goods-in inspection releases them
+  batchTracked       Boolean @default(false)
+  serialTracked      Boolean @default(false)
+  inspectOnReceipt   Boolean @default(false) // receipts go to quarantine until a goods-in inspection releases them
+  efrisCommodityCode String? // URA EFRIS commodity category code; the product must also be registered in EFRIS under its SKU
 
   reorderPoint Int? // when total on-hand stock falls to/below this, a reorder notification + draft requisition is created
   safetyStock  Int?
@@ -4881,4 +4887,93 @@ model PriceListItem {
   @@unique([priceListId, productId, minQty])
   @@index([priceListId])
   @@map("price_list_items")
+}
+
+/// Connection to a tax authority's e-invoicing system (URA EFRIS).
+model FiscalIntegration {
+  id    String       @id @default(cuid())
+  orgId String       @unique
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  provider        String    @default("URA_EFRIS")
+  enabled         Boolean   @default(false)
+  mode            String    @default("OFFLINE_ENABLER") // OFFLINE_ENABLER: URA's local enabler service signs and forwards
+  environment     String    @default("TEST") // TEST | PRODUCTION
+  endpointUrl     String?
+  tin             String?
+  deviceNo        String?
+  branchId        String?
+  lastCheckedAt   DateTime?
+  lastCheckResult String?
+  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+
+  @@map("fiscal_integrations")
+}
+
+/// Every request sent to the fiscal system, for audit and troubleshooting.
+model FiscalSubmission {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  invoiceId     String?
+  interfaceCode String
+  status        String // ACCEPTED | REJECTED | ERROR
+  returnCode    String?
+  message       String?
+  request       Json?
+  response      Json?
+  createdAt     DateTime @default(now())
+
+  @@index([orgId, invoiceId])
+  @@map("fiscal_submissions")
+}
+
+/// Mobile money collection account (MTN MoMo, Airtel Money). Secrets are
+/// stored encrypted and never sent back to the browser.
+model PaymentIntegration {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  provider          String // MTN_MOMO | AIRTEL_MONEY
+  enabled           Boolean  @default(false)
+  environment       String   @default("SANDBOX") // SANDBOX | PRODUCTION
+  baseUrl           String?
+  targetEnvironment String? // MTN: sandbox | mtnuganda | ...
+  country           String?  @default("UG")
+  currency          String?  @default("UGX")
+  secrets           String? // encrypted JSON (MTN: apiUser, apiKey, subscriptionKey; Airtel: clientId, clientSecret)
+  updatedAt         DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@unique([orgId, provider])
+  @@map("payment_integrations")
+}
+
+/// A request for a customer to pay an invoice from their mobile money wallet.
+model MobileMoneyRequest {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  provider        String
+  invoiceId       String
+  amount          Decimal   @db.Decimal(14, 2)
+  currency        String
+  msisdn          String
+  referenceId     String    @unique // our id sent to the provider (UUID)
+  status          String    @default("PENDING") // PENDING | SUCCESSFUL | FAILED
+  providerTxnId   String?
+  reason          String?
+  paymentId       String? // CustomerPayment recorded on success
+  requestedById   String
+  requestedByName String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  completedAt     DateTime?
+
+  @@index([orgId, invoiceId])
+  @@map("mobile_money_requests")
 }

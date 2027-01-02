@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { ArrowRightLeft, ChevronDown, Download, Pencil, Plus } from "lucide-react"
+import { ArrowRightLeft, ChevronDown, Download, Pencil, Plus, Send } from "lucide-react"
 
 import { useConvertProforma, useDeleteCustomerPayment, useRecordCustomerPayment, useSalesInvoice, useSalesInvoiceAction } from "@/hooks/use-sales"
 import { useCompanyProfile, type CompanyProfile } from "@/hooks/use-organization"
@@ -25,6 +25,8 @@ import { incotermText, salesInvoicePdfDoc } from "@/lib/document-builders"
 import { downloadBlob } from "@/lib/trade-documents"
 import { buildEfrisInvoicePdf, usesEfrisLayout } from "@/lib/efris-invoice"
 import { FiscalDetailsCard } from "@/components/sales/fiscal-details-card"
+import { MobileMoneyCard } from "@/components/sales/mobile-money-card"
+import { useEfrisSettings, useSubmitToEfris } from "@/hooks/use-connectors"
 
 const TITLES: Record<string, string> = { INVOICE: "Invoice", PROFORMA: "Proforma", CREDIT_NOTE: "Credit note" }
 
@@ -37,6 +39,9 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
   const pay = useRecordCustomerPayment(id)
   const removePayment = useDeleteCustomerPayment(id)
   const [downloading, setDownloading] = useState(false)
+  const { data: efris } = useEfrisSettings()
+  const sendToEfris = useSubmitToEfris(id)
+  const efrisOn = !!efris?.settings?.enabled
   const s = SALES_INVOICE_STATUS_CONFIG[inv.status] ?? { label: inv.status, tone: "faint" as const }
   const totals = documentTotals(inv.lines, { shipping: inv.shippingAmount })
   const credited = inv.creditNotes.filter((c) => ["ISSUED", "PAID", "PARTIALLY_PAID"].includes(c.status)).reduce((sum, c) => sum + Number(c.total), 0)
@@ -48,10 +53,20 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
   async function run(a: "issue" | "void", message: string) {
     if (a === "void" && !window.confirm("Void this document? Its number is kept for the record and it can't be reissued.")) return
     try {
-      await action.mutateAsync(a)
-      toast.success(message)
+      const res = await action.mutateAsync(a)
+      if (res?.efrisError) toast.warning(`Issued with internal references; URA EFRIS didn't accept it: ${res.efrisError}`, { duration: 12000 })
+      else toast.success(message)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Something went wrong")
+    }
+  }
+
+  async function submitEfris() {
+    try {
+      await sendToEfris.mutateAsync()
+      toast.success("Fiscalised with URA EFRIS")
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "EFRIS submission failed", { duration: 12000 })
     }
   }
 
@@ -146,6 +161,11 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
                 Issue
               </Button>
             </>
+          )}
+          {efrisOn && inv.type === "INVOICE" && ["ISSUED", "PARTIALLY_PAID", "PAID"].includes(inv.status) && inv.fiscalSource !== "EFRIS" && (
+            <Button size="sm" variant="outline" onClick={submitEfris} disabled={sendToEfris.isPending}>
+              <Send className="size-4" /> {sendToEfris.isPending ? "Sending..." : "Send to EFRIS"}
+            </Button>
           )}
           {inv.type === "INVOICE" && inv.status !== "DRAFT" && inv.status !== "VOID" && (
             <Button size="sm" variant="outline" render={<Link href={`/dashboard/sales/invoices/new?creditFor=${id}&customerId=${inv.customerId}`} />} nativeButton={false}>
@@ -263,6 +283,10 @@ export function SalesInvoiceDetailView({ id }: { id: string }) {
             )}
           </CardContent>
         </Card>
+      )}
+
+      {inv.type === "INVOICE" && inv.status !== "DRAFT" && inv.status !== "VOID" && (
+        <MobileMoneyCard invoiceId={inv.id} outstanding={outstanding} currency={inv.currency} defaultPhone={inv.customer.phone} canRequest={!!open} />
       )}
 
       {inv.creditNotes.length > 0 && (

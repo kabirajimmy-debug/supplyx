@@ -94,6 +94,10 @@ const TENANT_SCOPED_MODELS: Record<string, { field: string; allowNullOrg?: boole
   SupplierReturn: { field: "orgId" },
   AdvanceShippingNotice: { field: "orgId" },
   PriceList: { field: "orgId" },
+  FiscalIntegration: { field: "orgId" },
+  FiscalSubmission: { field: "orgId" },
+  PaymentIntegration: { field: "orgId" },
+  MobileMoneyRequest: { field: "orgId" },
   DocumentEmail: { field: "orgId" },
 }
 

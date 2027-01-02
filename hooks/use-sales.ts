@@ -231,7 +231,7 @@ export function useSaveSalesInvoice(id?: string) {
 export function useSalesInvoiceAction(id: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (action: "issue" | "void") => apiFetch(`/api/v1/sales-invoices/${id}/status`, { method: "POST", body: JSON.stringify({ action }) }),
+    mutationFn: (action: "issue" | "void") => apiFetch<{ efrisError?: string | null }>(`/api/v1/sales-invoices/${id}/status`, { method: "POST", body: JSON.stringify({ action }) }),
     onSuccess: () => invalidate(qc),
   })
 }

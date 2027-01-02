@@ -28,6 +28,7 @@ export interface ProductListItem {
   cost: string | null
   avgCost?: string | null
   inspectOnReceipt?: boolean
+  efrisCommodityCode?: string | null
   sellingPrice: string | null
   batchTracked: boolean
   serialTracked: boolean

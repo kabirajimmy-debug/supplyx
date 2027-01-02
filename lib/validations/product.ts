@@ -16,6 +16,7 @@ export const productSchema = z.object({
   sellingPrice: z.number().nonnegative().optional(),
   batchTracked: z.boolean(),
   inspectOnReceipt: z.boolean().optional(),
+  efrisCommodityCode: z.string().trim().max(30).regex(/^\d*$/, "Digits only").optional(),
   serialTracked: z.boolean(),
   supplierId: z.string().optional().or(z.literal("")),
 })

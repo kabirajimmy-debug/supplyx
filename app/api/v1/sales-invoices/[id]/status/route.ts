@@ -5,6 +5,7 @@ import { tenantDb } from "@/lib/tenant-db"
 import { logAudit } from "@/lib/audit"
 import { refreshSalesInvoiceStatus } from "@/lib/sales"
 import { assignInternalFiscal, usesEfrisLayoutFor } from "@/lib/fiscal"
+import { efrisEnabled, submitInvoiceToEfris } from "@/lib/efris/submit"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -23,8 +24,21 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
   if (action === "issue") {
     if (before.status !== "DRAFT") return NextResponse.json({ error: "Only a draft can be issued" }, { status: 400 })
     invoice = await db.salesInvoice.update({ where: { id }, data: { status: "ISSUED", issueDate: new Date() } })
-    // Until EFRIS is connected, give the invoice internal fiscal references (SX-prefixed) so the URA layout is complete.
-    if (usesEfrisLayoutFor(org)) invoice = (await assignInternalFiscal(orgId, id)) ?? invoice
+    // With EFRIS connected, fiscalise with URA. Otherwise (or if URA can't be
+    // reached) give it internal SX-prefixed references so the URA layout is
+    // complete; those are clearly not URA numbers and can be sent later.
+    let efrisError: string | null = null
+    let fiscalised = false
+    if (before.type === "INVOICE" && (await efrisEnabled(orgId))) {
+      try {
+        invoice = await submitInvoiceToEfris(orgId, id)
+        fiscalised = true
+      } catch (e) {
+        efrisError = e instanceof Error ? e.message : "EFRIS submission failed"
+      }
+    }
+    if (!fiscalised && usesEfrisLayoutFor(org)) invoice = (await assignInternalFiscal(orgId, id)) ?? invoice
+    if (efrisError) invoice = { ...invoice, efrisError } as typeof invoice
     if (before.salesOrderId && before.type === "INVOICE") {
       // "Invoiced" only once the goods have gone out (or the order has nothing to deliver), so open deliveries stay visible.
       const so = await db.salesOrder.findUnique({ where: { id: before.salesOrderId }, include: { lines: { select: { productId: true } } } })

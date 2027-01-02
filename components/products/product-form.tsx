@@ -45,6 +45,7 @@ export function ProductForm({ product }: ProductFormProps) {
       sellingPrice: product?.sellingPrice ? Number(product.sellingPrice) : undefined,
       batchTracked: product?.batchTracked ?? false,
       inspectOnReceipt: product?.inspectOnReceipt ?? false,
+      efrisCommodityCode: product?.efrisCommodityCode ?? "",
       serialTracked: product?.serialTracked ?? false,
       supplierId: product?.supplier?.id ?? "",
     },
@@ -198,6 +199,19 @@ export function ProductForm({ product }: ProductFormProps) {
                   <FormLabel>HS code</FormLabel>
                   <FormControl>
                     <HsCodeInput value={field.value ?? ""} onChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="efrisCommodityCode"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>EFRIS commodity code</FormLabel>
+                  <FormControl>
+                    <Input inputMode="numeric" placeholder="URA goods & services code" {...field} value={field.value ?? ""} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
