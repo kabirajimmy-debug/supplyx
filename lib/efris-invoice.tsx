@@ -13,7 +13,7 @@ import type { CompanyProfile } from "@/hooks/use-organization"
  *
  * The fiscal data (FDN, verification code, device number, QR) is issued by URA
  * EFRIS and is copied onto the invoice by the user; this app does not fiscalise
- * invoices itself. Until an FDN is recorded the PDF is marked NOT FISCALISED.
+ * invoices itself. Until an FDN is recorded those fields are simply left blank.
  */
 
 export function usesEfrisLayout(org: Pick<CompanyProfile, "invoiceFormat" | "country">) {
@@ -169,8 +169,8 @@ export function efrisInvoiceData(inv: SalesInvoiceDetail, org: CompanyProfile): 
     .join(". ")
 
   return {
-    title: isProforma ? "PROFORMA INVOICE" : isCredit ? (fiscalised ? "e-CREDIT NOTE" : "CREDIT NOTE") : fiscalised ? "e-INVOICE/TAX INVOICE" : "TAX INVOICE",
-    watermark: inv.status === "DRAFT" ? "DRAFT" : inv.status === "VOID" ? "VOID" : fiscalised || isProforma ? null : "NOT FISCALISED",
+    title: isProforma ? "PROFORMA INVOICE" : isCredit ? "e-CREDIT NOTE" : "e-INVOICE/TAX INVOICE",
+    watermark: inv.status === "DRAFT" ? "DRAFT" : inv.status === "VOID" ? "VOID" : null,
     fiscalised,
     proforma: isProforma,
     seller: {
@@ -264,11 +264,6 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string })
               <Text style={s.notice}>Proforma invoice: a quotation, not a tax invoice and not a demand for payment. A fiscalised tax invoice is issued on supply.</Text>
             </View>
           )}
-          {!d.fiscalised && !d.proforma && (
-            <View style={s.row}>
-              <Text style={s.notice}>Not yet fiscalised with URA EFRIS. This document is not a valid tax invoice until a Fiscal Document Number is issued.</Text>
-            </View>
-          )}
 
           <SectionRow>Section C: Buyer&apos;s Details</SectionRow>
           <Row label="TIN:" value={d.buyer.tin} />
@@ -326,7 +321,6 @@ function EfrisDocument({ d, qrImage }: { d: EfrisInvoiceData; qrImage: string })
             <View style={s.qrBox}>
               {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt */}
               <Image src={qrImage} style={s.qr} />
-              {!d.qrIsFiscal && <Text style={{ fontSize: 6.5, color: "#555", marginTop: 3 }}>Scan for document details</Text>}
             </View>
           </View>
           <View style={s.row}>
