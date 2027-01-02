@@ -106,8 +106,24 @@ export async function postInventoryTransaction(params: {
   referenceId?: string
   transferRef?: string
   notes?: string
+  /**
+   * Base-currency unit cost. Give it on purchase receipts: the product's
+   * moving-average cost is recalculated from it. Leave it out everywhere else
+   * and the movement is valued at the current average (issues, transfers,
+   * adjustments), which is what cost of goods sold is built from.
+   */
+  unitCost?: number
 }) {
   const db = tenantDb(params.orgId)
+
+  const product = await db.product.findUnique({ where: { id: params.productId }, select: { avgCost: true, cost: true } })
+  const avg = product?.avgCost != null ? Number(product.avgCost) : product?.cost != null ? Number(product.cost) : null
+  if (params.qty > 0 && params.unitCost != null && params.type !== "TRANSFER") {
+    const onHand = Math.max(0, await getStockLevel(params.orgId, params.productId))
+    const newAvg = onHand > 0 && avg != null ? (onHand * avg + params.qty * params.unitCost) / (onHand + params.qty) : params.unitCost
+    await db.product.update({ where: { id: params.productId }, data: { avgCost: Math.round(newAvg * 10000) / 10000 } })
+  }
+  const unitCost = params.unitCost ?? avg
 
   const transaction = await db.inventoryTransaction.create({
     data: {
@@ -121,6 +137,7 @@ export async function postInventoryTransaction(params: {
       referenceId: params.referenceId,
       transferRef: params.transferRef,
       notes: params.notes,
+      unitCost,
       createdById: params.userId,
     },
   })

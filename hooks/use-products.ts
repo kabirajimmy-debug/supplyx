@@ -26,6 +26,7 @@ export interface ProductListItem {
   countryOfOrigin: string | null
   weightKg: string | null
   cost: string | null
+  avgCost?: string | null
   sellingPrice: string | null
   batchTracked: boolean
   serialTracked: boolean

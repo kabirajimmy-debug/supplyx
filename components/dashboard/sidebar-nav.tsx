@@ -118,7 +118,17 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Plan & Execute",
     modules: [
-      { label: "Inventory", href: "/dashboard/inventory", icon: Boxes, color: "text-emerald", moduleKey: "inventory" },
+      {
+        label: "Inventory",
+        href: "/dashboard/inventory",
+        icon: Boxes,
+        color: "text-emerald",
+        moduleKey: "inventory",
+        items: [
+          { label: "Overview", href: "/dashboard/inventory", exact: true },
+          { label: "Stock Valuation", href: "/dashboard/inventory/valuation" },
+        ],
+      },
       { label: "Warehouses", href: "/dashboard/warehouses", icon: Warehouse, color: "text-secondary-blue", moduleKey: "warehouses" },
       {
         label: "Manufacturing",

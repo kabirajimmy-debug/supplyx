@@ -117,7 +117,7 @@ export interface DeliveryInput {
 /** Create a delivery note: issue the stock, update delivered quantities, re-sync reservations. */
 export async function createDelivery(orgId: string, userId: string, orderId: string, input: DeliveryInput) {
   const db = tenantDb(orgId)
-  const order = await db.salesOrder.findUnique({ where: { id: orderId }, include: { lines: { include: { product: { select: { cost: true, name: true } } } }, customer: true } })
+  const order = await db.salesOrder.findUnique({ where: { id: orderId }, include: { lines: { include: { product: { select: { cost: true, avgCost: true, name: true } } } }, customer: true } })
   if (!order) throw new DeliveryError("Sales order not found")
   if (!["CONFIRMED", "PARTIALLY_SHIPPED", "INVOICED"].includes(order.status)) {
     throw new DeliveryError(order.status === "DRAFT" ? "Confirm the order before delivering it" : `Can't deliver an order that is ${order.status.toLowerCase()}`)
@@ -179,7 +179,7 @@ export async function createDelivery(orgId: string, userId: string, orderId: str
             uom: ol.uom,
             lotNumber: l.lotNumber || null,
             expiryDate: l.expiryDate ? new Date(l.expiryDate) : null,
-            unitCost: ol.product?.cost ?? null,
+            unitCost: ol.product?.avgCost ?? ol.product?.cost ?? null,
           }
         }),
       },

@@ -76,10 +76,15 @@ export function ProductDetail({ id }: { id: string }) {
           </CardHeader>
           <CardContent className="grid grid-cols-2 gap-4 text-sm">
             <div>
-              <p className="text-ink-muted">Cost</p>
+              <p className="text-ink-muted">Standard cost</p>
               <p className="text-2xl font-bold tabular-nums text-ink">
                 {product.cost ? Number(product.cost).toFixed(2) : "—"}
               </p>
+            </div>
+            <div>
+              <p className="text-ink-muted">Average cost</p>
+              <p className="text-2xl font-bold tabular-nums text-ink">{product.avgCost ? Number(product.avgCost).toFixed(2) : "—"}</p>
+              <p className="text-xs text-ink-faint">From receipts and landed costs</p>
             </div>
             <div>
               <p className="text-ink-muted">Selling price</p>

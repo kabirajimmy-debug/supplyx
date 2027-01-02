@@ -87,6 +87,7 @@ const TENANT_SCOPED_MODELS: Record<string, { field: string; allowNullOrg?: boole
   ProductSource: { field: "orgId" },
   SupplierLink: { field: "orgId" },
   DeliveryNote: { field: "orgId" },
+  LandedCost: { field: "orgId" },
   DocumentEmail: { field: "orgId" },
 }
 

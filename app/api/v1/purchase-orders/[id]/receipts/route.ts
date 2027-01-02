@@ -5,6 +5,7 @@ import { invalidateTag } from "@/lib/cache"
 import { logAudit } from "@/lib/audit"
 import { goodsReceiptSchema } from "@/lib/validations/procurement"
 import { postInventoryTransaction } from "@/lib/inventory"
+import { netUnitPrice, poBaseRate } from "@/lib/costing"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -21,6 +22,15 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
     return NextResponse.json({ error: "This PO is not open for receiving" }, { status: 400 })
   }
 
+  // Receipts are costed at the PO price in the base currency; that feeds the
+  // product's moving-average cost. Without a known rate the stock still moves
+  // but the receipt isn't costed (and the average is left as it was).
+  const baseRate = await poBaseRate(orgId, po)
+  const unitCostOf = (poLineId: string) => {
+    const l = po.lines.find((x) => x.id === poLineId)
+    return l && baseRate != null ? Math.round(netUnitPrice(l) * baseRate * 10000) / 10000 : undefined
+  }
+
   const receipt = await db.goodsReceipt.create({
     data: {
       orgId,
@@ -32,6 +42,7 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
           poLineId: line.poLineId,
           qtyReceived: line.qtyReceived,
           condition: line.condition,
+          unitCost: unitCostOf(line.poLineId),
         })),
       },
     },
@@ -60,6 +71,7 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
           warehouseId: data.warehouseId,
           type: "RECEIPT",
           qty: line.qtyReceived,
+          unitCost: unitCostOf(line.poLineId),
           referenceType: "PurchaseOrder",
           referenceId: poId,
           notes: `Goods receipt against ${po.poNumber}`,
@@ -87,5 +99,6 @@ export const POST = withApiErrors(async (request: NextRequest, { params }: Param
   })
 
   await invalidateTag(orgId, "purchase-orders")
+  await invalidateTag(orgId, "products")
   return NextResponse.json(receipt, { status: 201 })
 })

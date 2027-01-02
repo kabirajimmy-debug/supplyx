@@ -216,6 +216,13 @@ export async function completeProductionOrder(
   const finishedGoodsWarehouseId = order.finishedGoodsWarehouseId ?? order.warehouseId
 
   if (goodQty > 0) {
+    // Finished goods carry the cost of the materials issued to the order
+    // (scrap included), spread over the good units.
+    const issued = await db.inventoryTransaction.findMany({
+      where: { referenceType: "ProductionOrder", referenceId: productionOrderId, type: "ISSUE" },
+      select: { qty: true, unitCost: true },
+    })
+    const materialCost = issued.reduce((sum, t) => sum + -Number(t.qty) * Number(t.unitCost ?? 0), 0)
     await postInventoryTransaction({
       orgId,
       userId,
@@ -223,6 +230,7 @@ export async function completeProductionOrder(
       warehouseId: finishedGoodsWarehouseId,
       type: "RECEIPT",
       qty: goodQty,
+      unitCost: materialCost > 0 ? Math.round((materialCost / goodQty) * 10000) / 10000 : undefined,
       referenceType: "ProductionOrder",
       referenceId: productionOrderId,
       notes: `Production receipt (${scrapQty > 0 ? `${scrapQty} scrapped` : "no scrap"})${detail?.finishedGoodsBatchNumber ? ` — batch ${detail.finishedGoodsBatchNumber}` : ""}`,

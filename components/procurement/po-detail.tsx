@@ -21,6 +21,7 @@ import { Label } from "@/components/ui/label"
 import { StatusBadge } from "@/components/status-badge"
 import { PO_STATUS_CONFIG } from "@/lib/status-config"
 import { ReceiveGoodsForm } from "@/components/procurement/receive-goods-form"
+import { LandedCostsCard } from "@/components/procurement/landed-costs-card"
 import { ThreeWayMatch } from "@/components/procurement/three-way-match"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorBoundary } from "@/components/error-boundary"
@@ -319,6 +320,8 @@ export function PoDetail({ id }: { id: string }) {
           </CardContent>
         </Card>
       )}
+
+      <LandedCostsCard poId={po.id} poCurrency={po.currency} hasReceipts={po.goodsReceipts.length > 0} />
 
       <Card>
         <CardHeader>

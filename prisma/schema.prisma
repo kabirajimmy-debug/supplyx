@@ -180,6 +180,8 @@ model Organization {
   allowSelfApproval Boolean         @default(false) // one-person companies: let the submitter approve (logged)
   documentEmails    DocumentEmail[]
 
+  landedCosts LandedCost[]
+
   @@map("organizations")
 }
 
@@ -290,6 +292,8 @@ model User {
   apiKeysCreated               ApiKey[]                     @relation("ApiKeyCreatedBy")
 
   deliveryNotesCreated DeliveryNote[] @relation("DeliveryNoteCreatedBy")
+
+  landedCostsCreated LandedCost[] @relation("LandedCostCreatedBy")
 
   @@index([orgId])
   @@map("users")
@@ -642,6 +646,7 @@ model Product {
 
   cost         Decimal? @db.Decimal(14, 4)
   sellingPrice Decimal? @db.Decimal(14, 4)
+  avgCost      Decimal? @db.Decimal(14, 4) // weighted moving-average unit cost in the base currency, recalculated on every receipt
 
   batchTracked  Boolean @default(false)
   serialTracked Boolean @default(false)
@@ -1034,6 +1039,8 @@ model PurchaseOrder {
   shipments     Shipment[]
   trade         Trade?
 
+  landedCosts LandedCost[]
+
   @@unique([orgId, poNumber])
   @@unique([quotationId]) // one PO per awarded quotation — blocks double-clicking "Generate PO" into duplicate orders
   @@index([orgId, status])
@@ -1098,9 +1105,10 @@ model GoodsReceiptLine {
   receipt   GoodsReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
 
   poLineId    String
-  poLine      POLine  @relation(fields: [poLineId], references: [id])
-  qtyReceived Decimal @db.Decimal(14, 4)
+  poLine      POLine   @relation(fields: [poLineId], references: [id])
+  qtyReceived Decimal  @db.Decimal(14, 4)
   condition   String? // "good" | "damaged"
+  unitCost    Decimal? @db.Decimal(14, 4) // PO price converted to the base currency, before landed costs
 
   @@index([receiptId])
   @@map("goods_receipt_lines")
@@ -1747,6 +1755,8 @@ model Shipment {
   customsDeclarations CustomsDeclaration[]
   trade               Trade?
 
+  landedCosts LandedCost[]
+
   @@unique([orgId, referenceNumber])
   @@index([orgId, status])
   @@index([orgId, carrierId])
@@ -2014,8 +2024,43 @@ model FreightCost {
   amount   Decimal @db.Decimal(14, 2)
   currency String  @default("USD")
 
+  landedCostId String?
+  landedCost   LandedCost? @relation(fields: [landedCostId], references: [id])
+
   @@index([shipmentId])
   @@map("freight_costs")
+}
+
+/// Freight, duty, insurance and other costs of getting a PO's goods in,
+/// spread over its received lines and added to their inventory cost.
+model LandedCost {
+  id    String       @id @default(cuid())
+  orgId String
+  org   Organization @relation(fields: [orgId], references: [id])
+
+  poId       String
+  po         PurchaseOrder @relation(fields: [poId], references: [id])
+  shipmentId String?
+  shipment   Shipment?     @relation(fields: [shipmentId], references: [id])
+
+  description       String
+  method            String  @default("VALUE") // VALUE | QUANTITY | WEIGHT
+  amount            Decimal @db.Decimal(14, 2)
+  currency          String
+  exchangeRate      Decimal @db.Decimal(18, 8)
+  baseAmount        Decimal @db.Decimal(14, 2)
+  capitalisedAmount Decimal @db.Decimal(14, 2) // added to the value of goods still in stock
+  expensedAmount    Decimal @db.Decimal(14, 2) // share for goods already issued or sold, charged to cost of sales
+  allocations       Json // [{ poLineId, productId, description, basis, amount, capitalised, expensed }]
+
+  createdById String
+  createdBy   User     @relation("LandedCostCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now())
+
+  freightCosts FreightCost[]
+
+  @@index([orgId, poId])
+  @@map("landed_costs")
 }
 
 // ---------------------------------------------------------------------------
@@ -2171,6 +2216,7 @@ model InventoryTransaction {
 
   type          InventoryTransactionType
   qty           Decimal                  @db.Decimal(14, 4) // signed: positive = increases stock, negative = decreases
+  unitCost      Decimal?                 @db.Decimal(14, 4) // base-currency unit cost of this movement: purchase cost on receipts, moving average on issues
   referenceType String? // e.g. "GoodsReceipt", "Shipment", "ProductionOrder"
   referenceId   String?
   transferRef   String? // shared id linking the OUT+IN pair of a warehouse-to-warehouse transfer
